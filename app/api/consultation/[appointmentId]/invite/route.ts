@@ -70,7 +70,7 @@ export async function POST(
       );
     }
     apt.meetingLink = parsedBody.meetingLink;
-  } else if (!apt.meetingLink) {
+  } else if (!apt.meetingLink || apt.meetingLink.includes("mirotalk")) {
     apt.meetingLink = generateInstantMeetingLink(
       String(apt._id),
       apt.consultationType
@@ -87,20 +87,24 @@ export async function POST(
   let devPreview = false;
 
   if (patient?.email) {
-    const mailRes = await sendConsultationInviteEmail({
-      to: patient.email,
-      patientName: patient.name || "Patient",
-      doctorName: auth.user.name,
-      specialization: doctor.specialization,
-      hospitalName: hospital?.name || "Swasthya Kavach Partner Hospital",
-      date: apt.date,
-      slot: apt.slot,
-      consultationType: apt.consultationType,
-      appointmentId: String(apt._id),
-      meetingLink: apt.meetingLink,
-    });
-    emailSent = mailRes.sent;
-    devPreview = mailRes.previewMode;
+    try {
+      const mailRes = await sendConsultationInviteEmail({
+        to: patient.email,
+        patientName: patient.name || "Patient",
+        doctorName: auth.user.name,
+        specialization: doctor.specialization,
+        hospitalName: hospital?.name || "Swasthya Kavach Partner Hospital",
+        date: apt.date,
+        slot: apt.slot,
+        consultationType: apt.consultationType,
+        appointmentId: String(apt._id),
+        meetingLink: apt.meetingLink,
+      });
+      emailSent = mailRes.sent;
+      devPreview = mailRes.previewMode;
+    } catch (mailErr) {
+      console.warn("Failed to send consultation invite email:", mailErr);
+    }
   }
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
@@ -110,12 +114,14 @@ export async function POST(
     userId: String(apt.userId),
     type: "call_incoming",
     title: `${auth.user.name} is ready for your ${apt.consultationType} call`,
-    message: `Join your consultation room for ${apt.date} (${apt.slot}). Meeting invite emailed to you.`,
+    message: `Join your consultation room for ${apt.date} (${apt.slot}).${emailSent ? " Meeting invite emailed to you." : ""}`,
     link: `/consultation/${String(apt._id)}`,
   });
 
   return NextResponse.json({
-    message: "Meeting invite emailed to patient.",
+    message: emailSent
+      ? "Meeting invite emailed to patient."
+      : "Meeting room ready & patient notified.",
     meetingLink: apt.meetingLink,
     meetLink: apt.meetingLink || portalLink,
     portalLink,

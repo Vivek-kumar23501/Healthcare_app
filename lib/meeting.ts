@@ -1,10 +1,16 @@
 import crypto from "crypto";
 
-export type MeetingProvider = "mirotalk" | "google-meet" | "custom";
+export type MeetingProvider = "jitsi" | "google-meet" | "custom";
+
+function getMeetingBaseUrl(): string {
+  return (process.env.NEXT_PUBLIC_MEETING_BASE_URL || "https://meet.jit.si")
+    .trim()
+    .replace(/\/+$/, "");
+}
 
 /**
- * Generates an unguessable instant peer-to-peer meeting room link (no login or
- * WebSocket server required; works natively on Vercel + allows iframe embedding).
+ * Generates an unguessable private Jitsi Meet room link (no WebSocket server
+ * required; works natively on Vercel + supports iframe embedding).
  */
 export function generateInstantMeetingLink(
   appointmentId: string,
@@ -13,36 +19,46 @@ export function generateInstantMeetingLink(
   const shortId = String(appointmentId).slice(-8);
   const rand = crypto.randomBytes(4).toString("hex");
   const room = `SwasthyaKavach-${shortId}-${rand}`;
-  const isVideo = consultationType === "video";
-  const base = (
-    process.env.NEXT_PUBLIC_MEETING_BASE_URL || "https://p2p.mirotalk.com"
-  )
-    .trim()
-    .replace(/\/+$/, "");
+  const isAudioOnly = consultationType === "audio";
 
-  const params = new URLSearchParams({
-    room,
-    audio: "1",
-    video: isVideo ? "1" : "0",
-    chat: "1",
-    screen: "1",
-  });
-  return `${base}/join?${params.toString()}`;
+  const hashParts = [
+    "config.prejoinConfig.enabled=false",
+    "config.disableDeepLinking=true",
+  ];
+  if (isAudioOnly) {
+    hashParts.push("config.startWithVideoMuted=true");
+  }
+
+  return `${getMeetingBaseUrl()}/${room}#${hashParts.join("&")}`;
 }
 
 export function detectMeetingProvider(url: string): MeetingProvider {
   const lower = url.toLowerCase();
   if (lower.includes("meet.google.com")) return "google-meet";
-  if (lower.includes("mirotalk")) return "mirotalk";
+  if (lower.includes("jit.si") || lower.includes("jitsi")) return "jitsi";
   return "custom";
 }
 
 export function isEmbeddableMeetingUrl(url: string): boolean {
-  return url.toLowerCase().includes("mirotalk.com/join");
+  const lower = url.toLowerCase();
+  if (!lower) return false;
+  if (lower.includes("meet.google.com")) return false;
+  const configuredHost = (() => {
+    try {
+      return new URL(getMeetingBaseUrl()).hostname.toLowerCase();
+    } catch {
+      return "meet.jit.si";
+    }
+  })();
+  return (
+    lower.includes("jit.si/") ||
+    lower.includes("jitsi") ||
+    lower.includes(configuredHost)
+  );
 }
 
 /**
- * Appends participant display name for MiroTalk links, or leaves Google Meet /
+ * Sets Jitsi display name in the URL hash fragment, or leaves Google Meet /
  * custom URLs untouched.
  */
 export function buildParticipantJoinUrl(
@@ -52,8 +68,25 @@ export function buildParticipantJoinUrl(
   if (!meetingUrl) return "";
   try {
     const parsed = new URL(meetingUrl);
-    if (parsed.hostname.toLowerCase().includes("mirotalk")) {
-      parsed.searchParams.set("name", participantName.trim() || "Participant");
+    if (
+      parsed.hostname.toLowerCase().includes("jit.si") ||
+      parsed.hostname.toLowerCase().includes("jitsi") ||
+      parsed.origin.toLowerCase() === getMeetingBaseUrl().toLowerCase()
+    ) {
+      const existing = parsed.hash.replace(/^#/, "");
+      const parts = existing
+        ? existing
+            .split("&")
+            .filter((p) => !p.startsWith("userInfo.displayName="))
+        : ["config.prejoinConfig.enabled=false", "config.disableDeepLinking=true"];
+      const safeName = (participantName.trim() || "Participant").replace(
+        /["#&]/g,
+        " "
+      );
+      parts.push(
+        `userInfo.displayName=${encodeURIComponent(JSON.stringify(safeName))}`
+      );
+      parsed.hash = parts.join("&");
       return parsed.toString();
     }
     return meetingUrl;

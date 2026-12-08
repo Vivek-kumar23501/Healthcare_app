@@ -433,7 +433,7 @@ export default function ConsultationRoomPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {/* Embedded MiroTalk Room OR Google Meet Launch Card */}
+                {/* Embedded Jitsi Meet Room OR Google Meet Launch Card */}
                 {appointment.isEmbeddable && activeMeetUrl ? (
                   <Card className="overflow-hidden border-slate-200 bg-slate-950 shadow-soft">
                     <div className="relative h-[540px] w-full bg-slate-950">
@@ -448,8 +448,8 @@ export default function ConsultationRoomPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 px-4 py-3 text-white">
                       <p className="text-xs text-slate-300">
                         {isVideo
-                          ? "HD Video & Audio Call powered by MiroTalk P2P (no login required)."
-                          : "Audio Consultation Room powered by MiroTalk P2P (no login required)."}
+                          ? "HD Video & Audio Call powered by Jitsi Meet."
+                          : "Audio Consultation Room powered by Jitsi Meet."}
                       </p>
                       <div className="flex items-center gap-2">
                         <Button

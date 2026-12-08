@@ -71,7 +71,11 @@ export async function GET(
 
   const isTele =
     apt.consultationType === "video" || apt.consultationType === "audio";
-  if (apt.status === "confirmed" && isTele && !apt.meetingLink) {
+  if (
+    apt.status === "confirmed" &&
+    isTele &&
+    (!apt.meetingLink || apt.meetingLink.includes("mirotalk"))
+  ) {
     apt.meetingLink = generateInstantMeetingLink(
       String(apt._id),
       apt.consultationType

@@ -252,10 +252,11 @@ export default function DoctorDashboardPage() {
         return;
       }
       toast({
-        title:
-          apt.consultationType === "video"
+        title: json.emailSent
+          ? apt.consultationType === "video"
             ? "Video meeting link emailed to patient"
-            : "Audio meeting link emailed to patient",
+            : "Audio meeting link emailed to patient"
+          : "Meeting room ready & patient notified",
         description: "Opening consultation room now...",
         variant: "success",
       });
@@ -802,10 +803,10 @@ export default function DoctorDashboardPage() {
                   id="accept-meet-link"
                   value={acceptMeetLink}
                   onChange={(e) => setAcceptMeetLink(e.target.value)}
-                  placeholder="Leave blank for instant MiroTalk room, or paste Google Meet URL"
+                  placeholder="Leave blank for instant Jitsi Meet room, or paste Google Meet URL"
                 />
                 <p className="text-[11px] text-slate-500">
-                  Leave empty to auto-create a private instant video/audio room with zero login, or paste a Google Meet link from your account.
+                  Leave empty to auto-create a private instant Jitsi Meet room, or paste a Google Meet link from your account.
                 </p>
               </div>
             )}
