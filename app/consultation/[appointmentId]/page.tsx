@@ -13,14 +13,17 @@ import {
   MessageSquare,
   PanelRightClose,
   PanelRightOpen,
+  Phone,
   Send,
   ShieldAlert,
+  Video,
 } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -41,13 +44,15 @@ interface ChatMsg {
 
 interface ConsultationData {
   role: "user" | "doctor";
-  vdoUrl: string;
+  userEmail: string;
   appointment: {
     _id: string;
     patientId: string;
     patientName: string;
+    patientEmail: string;
     doctorId: string;
     doctorName: string;
+    doctorEmail: string;
     specialization: string;
     hospitalName: string;
     date: string;
@@ -55,6 +60,7 @@ interface ConsultationData {
     reason: string;
     status: string;
     consultationType: "in-person" | "video" | "audio";
+    meetingLink: string;
     callStatus: string;
     callDuration: number;
   };
@@ -74,9 +80,12 @@ export default function ConsultationRoomPage() {
   const [messages, setMessages] = React.useState<ChatMsg[]>([]);
   const [chatInput, setChatInput] = React.useState("");
   const [sendingChat, setSendingChat] = React.useState(false);
-  const [showChat, setShowChat] = React.useState(true);
+  const showChat = true;
   const [showHistory, setShowHistory] = React.useState(false);
   const [showRxForm, setShowRxForm] = React.useState(false);
+
+  const [meetLinkInput, setMeetLinkInput] = React.useState("");
+  const [savingMeet, setSavingMeet] = React.useState(false);
   const [sendingInvite, setSendingInvite] = React.useState(false);
 
   const [prescription, setPrescription] =
@@ -103,6 +112,7 @@ export default function ConsultationRoomPage() {
         setPrescription(json.prescription || null);
         if (!initialHydratedRef.current) {
           initialHydratedRef.current = true;
+          setMeetLinkInput(json.appointment?.meetingLink || "");
           if (json.role === "doctor") {
             setShowHistory(true);
           }
@@ -156,6 +166,44 @@ export default function ConsultationRoomPage() {
     }
   }
 
+  async function handleSaveAndEmailMeetLink(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = meetLinkInput.trim();
+    if (!clean || !/^https?:\/\/.+/i.test(clean)) {
+      toast({
+        title: "Enter a valid Google Meet link",
+        description: "Example: https://meet.google.com/xxx-yyyy-zzz",
+        variant: "error",
+      });
+      return;
+    }
+    setSavingMeet(true);
+    try {
+      const res = await fetch(`/api/consultation/${appointmentId}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ meetingLink: clean }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: "Invite failed", description: json.error, variant: "error" });
+        return;
+      }
+      toast({
+        title: json.emailSent
+          ? "Google Meet invite emailed to patient!"
+          : "Google Meet link saved & patient notified",
+        description: json.emailSent
+          ? "Click Join Google Meet Now to enter the call."
+          : "Configure SMTP env vars to deliver email automatically.",
+        variant: "success",
+      });
+      await fetchRoom(true);
+    } finally {
+      setSavingMeet(false);
+    }
+  }
+
   async function handleResendEmailInvite() {
     setSendingInvite(true);
     try {
@@ -169,9 +217,8 @@ export default function ConsultationRoomPage() {
       }
       toast({
         title: json.emailSent
-          ? "Call link emailed to patient"
+          ? "Google Meet invite emailed to patient"
           : "Patient notified in portal",
-        description: "Patient can join directly with camera/mic.",
         variant: "success",
       });
     } finally {
@@ -207,10 +254,16 @@ export default function ConsultationRoomPage() {
     );
   }
 
-  const { appointment, role, vdoUrl } = data;
+  const { appointment, role, userEmail } = data;
   const isVideo = appointment.consultationType === "video";
   const dashboardHref =
     role === "doctor" ? "/dashboard/doctor" : "/dashboard/user";
+  const createMeetUrl = `https://meet.google.com/new${
+    (userEmail || appointment.doctorEmail)
+      ? `?authuser=${encodeURIComponent(userEmail || appointment.doctorEmail)}`
+      : ""
+  }`;
+  const meetUrl = appointment.meetingLink;
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -232,50 +285,47 @@ export default function ConsultationRoomPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={appointment.status === "completed" ? "teal" : "success"}>
+          <Badge
+            variant={
+              appointment.status === "completed"
+                ? "teal"
+                : meetUrl
+                  ? "success"
+                  : "warning"
+            }
+          >
             {appointment.status === "completed"
               ? "Completed"
-              : isVideo
-                ? "Direct Video Room Ready"
-                : "Direct Audio Room Ready"}
+              : meetUrl
+                ? "Google Meet Ready"
+                : "Awaiting Google Meet Link"}
           </Badge>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const url = `${window.location.origin}/consultation/${appointment._id}`;
-              navigator.clipboard.writeText(url);
-              toast({
-                title: "Call link copied",
-                description: "Share with the participant to join directly.",
-                variant: "success",
-              });
-            }}
-          >
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Copy Link</span>
-          </Button>
+          {meetUrl && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(meetUrl);
+                  toast({
+                    title: "Google Meet link copied",
+                    description: meetUrl,
+                    variant: "success",
+                  });
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Copy Meet Link</span>
+              </Button>
 
-          <Button size="sm" variant="teal" asChild>
-            <a href={vdoUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              Open Full Screen
-            </a>
-          </Button>
-
-          {role === "doctor" && appointment.status !== "completed" && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={sendingInvite}
-              onClick={handleResendEmailInvite}
-            >
-              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">
-                {sendingInvite ? "Sending..." : "Email Invite"}
-              </span>
-            </Button>
+              <Button size="sm" variant="teal" asChild>
+                <a href={meetUrl} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  Join Google Meet
+                </a>
+              </Button>
+            </>
           )}
 
           {role === "doctor" && (
@@ -304,7 +354,7 @@ export default function ConsultationRoomPage() {
 
       <main className="flex-1 p-4 sm:p-6">
         <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-12">
-          {/* Primary Video / Audio Stage or Prescription */}
+          {/* Primary Google Meet Stage & Prescription */}
           <div
             className={
               showHistory && role === "doctor"
@@ -336,7 +386,7 @@ export default function ConsultationRoomPage() {
                           variant="outline"
                           onClick={() => setShowRxForm(false)}
                         >
-                          Back to Camera Room
+                          Back to Google Meet Card
                         </Button>
                       )}
                       <Button variant="outline" asChild>
@@ -380,45 +430,151 @@ export default function ConsultationRoomPage() {
                 )}
               </div>
             ) : (
-              <Card className="overflow-hidden border-slate-200 bg-slate-950 shadow-soft">
-                <div className="relative h-[560px] w-full bg-slate-950">
-                  <iframe
-                    src={vdoUrl}
-                    title="Swasthya Kavach Live Camera & Audio Room"
-                    allow="autoplay; camera; microphone; fullscreen; picture-in-picture; display-capture; web-share"
-                    allowFullScreen
-                    className="h-full w-full border-0"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 px-4 py-3 text-white">
-                  <p className="text-xs text-slate-300">
-                    Allow camera & mic permissions when prompted — both sides connect automatically without login.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="border-slate-700 bg-slate-800 text-white hover:bg-slate-700"
-                      onClick={() => setShowChat((v) => !v)}
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      Chat ({messages.length})
-                    </Button>
-                    {role === "doctor" && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="teal"
-                        onClick={() => setShowRxForm(true)}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Complete & Write Rx
-                      </Button>
+              <div className="space-y-5">
+                <Card className="border-sky-200 bg-gradient-to-br from-sky-50 via-white to-teal-50/70 shadow-soft">
+                  <CardContent className="p-8 text-center space-y-5">
+                    <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-teal-600 text-white shadow-lg">
+                      {isVideo ? (
+                        <Video className="h-9 w-9" />
+                      ) : (
+                        <Phone className="h-9 w-9" />
+                      )}
+                    </div>
+
+                    {meetUrl ? (
+                      <>
+                        <div className="space-y-1.5">
+                          <Badge variant="success">Google Meet Invitation Active</Badge>
+                          <h1 className="font-heading text-2xl font-bold text-slate-900">
+                            {role === "doctor"
+                              ? `Meet with ${appointment.patientName} on Google Meet`
+                              : `Join ${appointment.doctorName} on Google Meet`}
+                          </h1>
+                          <p className="mx-auto max-w-lg text-sm text-slate-600">
+                            {role === "doctor"
+                              ? `This Google Meet link has been shared with ${appointment.patientName} (${appointment.patientEmail}). Click below to join.`
+                              : `Click below to open Google Meet and connect with ${appointment.doctorName} directly.`}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                          <Button size="lg" variant="teal" asChild>
+                            <a
+                              href={meetUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                              Join Google Meet Now
+                            </a>
+                          </Button>
+
+                          <Button
+                            size="lg"
+                            variant="outline"
+                            onClick={() => {
+                              navigator.clipboard.writeText(meetUrl);
+                              toast({
+                                title: "Google Meet link copied",
+                                variant: "success",
+                              });
+                            }}
+                          >
+                            <Copy className="h-4 w-4" />
+                            Copy Link
+                          </Button>
+
+                          {role === "doctor" && (
+                            <>
+                              <Button
+                                size="lg"
+                                variant="outline"
+                                disabled={sendingInvite}
+                                onClick={handleResendEmailInvite}
+                              >
+                                <Mail className="h-4 w-4" />
+                                {sendingInvite ? "Emailing..." : "Resend Email"}
+                              </Button>
+
+                              <Button
+                                size="lg"
+                                variant="secondary"
+                                onClick={() => setShowRxForm(true)}
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                                Complete & Write Rx
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="space-y-3">
+                        <Badge variant="warning">Pending Google Meet Link</Badge>
+                        <h1 className="font-heading text-2xl font-bold text-slate-900">
+                          {role === "doctor"
+                            ? "Create & Email Your Google Meet Link"
+                            : `Waiting for ${appointment.doctorName}'s Google Meet Link`}
+                        </h1>
+                        <p className="mx-auto max-w-lg text-sm text-slate-600">
+                          {role === "doctor"
+                            ? `Step 1: Click "Create Google Meet (${userEmail})" below. Step 2: Paste the Google Meet link and click "Email Patient & Save".`
+                            : "Your doctor is generating the Google Meet invitation link. This page checks automatically every few seconds."}
+                        </p>
+                      </div>
                     )}
-                  </div>
-                </div>
-              </Card>
+                  </CardContent>
+                </Card>
+
+                {role === "doctor" && (
+                  <Card className="border-slate-200">
+                    <CardContent className="p-6 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="font-heading text-sm font-semibold text-slate-900">
+                            Create Google Meet with Your Registered Account ({userEmail})
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Opens Google Meet signed in with your doctor email. Copy the meeting URL and send it to {appointment.patientEmail || appointment.patientName}.
+                          </p>
+                        </div>
+                        <Button variant="teal" size="sm" asChild>
+                          <a
+                            href={createMeetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Create Google Meet Link
+                          </a>
+                        </Button>
+                      </div>
+
+                      <form
+                        onSubmit={handleSaveAndEmailMeetLink}
+                        className="flex flex-col sm:flex-row gap-2.5"
+                      >
+                        <div className="flex-1">
+                          <Label htmlFor="google-meet-url" className="sr-only">
+                            Google Meet Link
+                          </Label>
+                          <Input
+                            id="google-meet-url"
+                            value={meetLinkInput}
+                            onChange={(e) => setMeetLinkInput(e.target.value)}
+                            placeholder="Paste Google Meet link here (e.g., https://meet.google.com/xxx-yyyy-zzz)"
+                            required
+                          />
+                        </div>
+                        <Button type="submit" disabled={savingMeet}>
+                          <Mail className="h-4 w-4" />
+                          {savingMeet ? "Sending..." : "Save & Email Patient"}
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
             )}
           </div>
 
@@ -446,7 +602,7 @@ export default function ConsultationRoomPage() {
                 <Card className="flex h-[420px] flex-col border-slate-200">
                   <div className="border-b border-slate-100 px-5 py-3.5 font-heading text-sm font-semibold text-slate-900 flex items-center gap-2">
                     <MessageSquare className="h-4 w-4 text-sky-600" />
-                    In-Call Chat
+                    Consultation Notes & Chat
                   </div>
                   <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-slate-50/60">
                     {messages.length === 0 ? (
@@ -487,7 +643,7 @@ export default function ConsultationRoomPage() {
                       value={chatInput}
                       onChange={(e) => setChatInput(e.target.value)}
                       placeholder="Type a message..."
-                      aria-label="In-call chat message"
+                      aria-label="Consultation chat message"
                     />
                     <Button
                       type="submit"

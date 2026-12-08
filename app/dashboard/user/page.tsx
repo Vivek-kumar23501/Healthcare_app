@@ -72,6 +72,7 @@ interface UserAppointment {
   reason: string;
   status: string;
   consultationType: "in-person" | "video" | "audio";
+  meetingLink?: string;
   rejectReason?: string;
   callStatus?: string;
   callDuration?: number;
@@ -663,34 +664,51 @@ export default function UserDashboardPage() {
                         (r.consultationType === "video" ||
                           r.consultationType === "audio") && (
                           <>
-                            <Button size="sm" variant="teal" asChild>
-                              <Link href={`/consultation/${r._id}`}>
-                                {r.consultationType === "video" ? (
-                                  <Video className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Phone className="h-3.5 w-3.5" />
-                                )}
-                                {r.consultationType === "video"
-                                  ? "Join Video Call"
-                                  : "Join Audio Call"}
-                              </Link>
+                            {r.meetingLink ? (
+                              <Button size="sm" variant="teal" asChild>
+                                <a
+                                  href={r.meetingLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  Join Google Meet
+                                </a>
+                              </Button>
+                            ) : (
+                              <Button size="sm" variant="teal" asChild>
+                                <Link href={`/consultation/${r._id}`}>
+                                  {r.consultationType === "video" ? (
+                                    <Video className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Phone className="h-3.5 w-3.5" />
+                                  )}
+                                  {r.consultationType === "video"
+                                    ? "Join Video Call"
+                                    : "Join Audio Call"}
+                                </Link>
+                              </Button>
+                            )}
+                            <Button size="sm" variant="outline" asChild>
+                              <Link href={`/consultation/${r._id}`}>Room & Rx</Link>
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                const url = `${window.location.origin}/consultation/${r._id}`;
-                                navigator.clipboard.writeText(url);
-                                toast({
-                                  title: "Call link copied",
-                                  description: url,
-                                  variant: "success",
-                                });
-                              }}
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                              Copy Link
-                            </Button>
+                            {r.meetingLink && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(r.meetingLink || "");
+                                  toast({
+                                    title: "Google Meet link copied",
+                                    description: r.meetingLink,
+                                    variant: "success",
+                                  });
+                                }}
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                                Copy Meet
+                              </Button>
+                            )}
                           </>
                         )}
                       {r.prescription && (

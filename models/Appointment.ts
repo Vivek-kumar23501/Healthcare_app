@@ -27,6 +27,7 @@ export interface IAppointment extends Document {
   reason: string;
   status: AppointmentStatus;
   consultationType: ConsultationType;
+  meetingLink?: string;
   rejectReason?: string;
   notes?: string;
   callStatus: CallStatus;
@@ -71,6 +72,7 @@ const AppointmentSchema = new Schema<IAppointment>(
       enum: ["in-person", "video", "audio"],
       default: "in-person",
     },
+    meetingLink: { type: String, trim: true, maxlength: 500 },
     rejectReason: { type: String, trim: true, maxlength: 400 },
     notes: { type: String, trim: true, maxlength: 500 },
     callStatus: {

@@ -13,6 +13,7 @@ import { sendConsultationInviteEmail } from "@/lib/mailer";
 const statusSchema = z.object({
   status: z.enum(["confirmed", "rejected", "cancelled", "completed"]),
   consultationType: z.enum(["in-person", "video", "audio"]).optional(),
+  meetingLink: z.string().trim().max(500).optional(),
   rejectReason: z.string().trim().max(400).optional(),
   notes: z.string().trim().max(500).optional(),
 });
@@ -61,6 +62,15 @@ export async function PATCH(
   if (parsed.data.consultationType) {
     apt.consultationType = parsed.data.consultationType;
   }
+  if (parsed.data.meetingLink) {
+    if (!/^https?:\/\/.+/i.test(parsed.data.meetingLink)) {
+      return NextResponse.json(
+        { error: "Google Meet link must start with https://" },
+        { status: 400 }
+      );
+    }
+    apt.meetingLink = parsed.data.meetingLink;
+  }
   if (parsed.data.rejectReason) {
     apt.rejectReason = sanitizeText(parsed.data.rejectReason);
   }
@@ -89,6 +99,7 @@ export async function PATCH(
           slot: apt.slot,
           consultationType: apt.consultationType,
           appointmentId: String(apt._id),
+          meetingLink: apt.meetingLink,
         });
         emailSent = mailRes.sent;
         devPreview = mailRes.previewMode;
@@ -140,9 +151,12 @@ export async function PATCH(
   return NextResponse.json({
     message:
       apt.status === "confirmed" && isTele
-        ? "Appointment confirmed & video/audio room ready."
+        ? apt.meetingLink
+          ? "Appointment confirmed & Google Meet link shared with patient."
+          : "Appointment confirmed. Click Start Video/Audio Call to attach & email your Google Meet link."
         : `Appointment marked as ${apt.status}.`,
-    meetLink: isTele ? `${baseUrl}/consultation/${String(apt._id)}` : undefined,
+    meetLink: isTele ? apt.meetingLink || `${baseUrl}/consultation/${String(apt._id)}` : undefined,
+    meetingLink: isTele ? apt.meetingLink || "" : undefined,
     emailSent,
     devPreview,
   });

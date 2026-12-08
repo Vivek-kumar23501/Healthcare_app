@@ -5,7 +5,6 @@ import { Appointment } from "@/models/Appointment";
 import { Doctor } from "@/models/Doctor";
 import { ChatMessage } from "@/models/ChatMessage";
 import { Prescription } from "@/models/Prescription";
-import { buildVdoJoinUrl } from "@/lib/vdo";
 import "@/models/User";
 import "@/models/Hospital";
 
@@ -26,7 +25,8 @@ export async function GET(
   await connectDB();
   const apt = await Appointment.findById(appointmentId)
     .populate("userId", "name email phone")
-    .populate("hospitalId", "name city");
+    .populate("hospitalId", "name city")
+    .lean();
 
   if (!apt) {
     return NextResponse.json({ error: "Appointment not found." }, { status: 404 });
@@ -65,34 +65,24 @@ export async function GET(
     );
   }
 
-  if (apt.status === "confirmed" && (apt.callStatus === "idle" || apt.callStatus === "ringing")) {
-    apt.callStatus = "active";
-    apt.callStartedAt = apt.callStartedAt || new Date();
-    await apt.save();
-  }
-
   const [messages, prescription] = await Promise.all([
     ChatMessage.find({ appointmentId: apt._id }).sort({ createdAt: 1 }).lean(),
     Prescription.findOne({ appointmentId: apt._id }).lean(),
   ]);
 
   const hosp = apt.hospitalId as unknown as { name?: string; city?: string } | null;
-  const vdoUrl = buildVdoJoinUrl({
-    appointmentId: String(apt._id),
-    role: auth.user.role === "doctor" ? "doctor" : "user",
-    participantName: auth.user.name,
-    consultationType: apt.consultationType,
-  });
 
   return NextResponse.json({
     role: auth.user.role,
-    vdoUrl,
+    userEmail: auth.user.email,
     appointment: {
       _id: String(apt._id),
       patientId: patientUserId,
       patientName: patientObj?.name || "Patient",
+      patientEmail: patientObj?.email || "",
       doctorId: String(doctor._id),
       doctorName: docUserObj?.name || "Doctor",
+      doctorEmail: docUserObj?.email || "",
       specialization: doctor.specialization,
       hospitalName: hosp?.name || "Hospital",
       date: apt.date,
@@ -100,6 +90,7 @@ export async function GET(
       reason: apt.reason,
       status: apt.status,
       consultationType: apt.consultationType,
+      meetingLink: apt.meetingLink || "",
       callStatus: apt.callStatus,
       callStartedAt: apt.callStartedAt,
       callEndedAt: apt.callEndedAt,
