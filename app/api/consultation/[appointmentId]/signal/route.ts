@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const signalPostSchema = z.object({
   type: z.enum(["join", "offer", "answer", "ice", "end"]),
-  senderTabId: z.string().trim().min(4).max(80),
+  senderTabId: z.string().trim().min(1).max(80),
   targetTabId: z.string().trim().max(80).optional(),
   payload: z.unknown().optional(),
 });
@@ -69,15 +69,20 @@ export async function GET(
   const peerRole = auth.user.role === "doctor" ? "user" : "doctor";
 
   if (!afterId) {
-    // Initial poll: check if peer joined within the last 2 minutes so join order doesn't matter
+    // Initial poll: return recent join + any signals already addressed to this tabId
     const recentCutoff = new Date(Date.now() - 120_000);
-    const latestJoin = await CallSignal.findOne({
+    const orFilters: Record<string, unknown>[] = [{ type: "join" }];
+    if (tabId) {
+      orFilters.push({ targetTabId: tabId });
+    }
+    const recentDocs = await CallSignal.find({
       appointmentId: apt._id,
       senderRole: peerRole,
-      type: "join",
       createdAt: { $gte: recentCutoff },
+      $or: orFilters,
     })
-      .sort({ _id: -1 })
+      .sort({ _id: 1 })
+      .limit(50)
       .lean();
 
     const latestDoc = await CallSignal.findOne({
@@ -88,18 +93,14 @@ export async function GET(
       .lean();
 
     return NextResponse.json({
-      signals: latestJoin
-        ? [
-            {
-              _id: String(latestJoin._id),
-              senderRole: latestJoin.senderRole,
-              senderTabId: latestJoin.senderTabId,
-              targetTabId: latestJoin.targetTabId || "",
-              type: latestJoin.type,
-              payload: latestJoin.payload ?? null,
-            },
-          ]
-        : [],
+      signals: recentDocs.map((d) => ({
+        _id: String(d._id),
+        senderRole: d.senderRole,
+        senderTabId: d.senderTabId,
+        targetTabId: d.targetTabId || "",
+        type: d.type,
+        payload: d.payload ?? null,
+      })),
       cursor: latestDoc ? String(latestDoc._id) : "",
     });
   }

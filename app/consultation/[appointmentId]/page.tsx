@@ -218,7 +218,7 @@ export default function ConsultationRoomPage() {
       payload?: unknown;
     }) => {
       try {
-        await fetch(`/api/consultation/${appointmentId}/signal`, {
+        const res = await fetch(`/api/consultation/${appointmentId}/signal`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -228,6 +228,12 @@ export default function ConsultationRoomPage() {
             payload: body.payload,
           }),
         });
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          if (!cursorRef.current && json?.signalId) {
+            cursorRef.current = json.signalId;
+          }
+        }
       } catch {
         // transient network error
       }
