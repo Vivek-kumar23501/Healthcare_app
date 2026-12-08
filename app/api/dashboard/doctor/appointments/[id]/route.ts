@@ -4,8 +4,11 @@ import { connectDB } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { Doctor } from "@/models/Doctor";
 import { Appointment } from "@/models/Appointment";
+import { User } from "@/models/User";
+import { Hospital } from "@/models/Hospital";
 import { sanitizeText } from "@/lib/utils";
 import { createAndEmitNotification, emitToRoom } from "@/lib/socket";
+import { sendConsultationInviteEmail } from "@/lib/mailer";
 
 const statusSchema = z.object({
   status: z.enum(["confirmed", "rejected", "cancelled", "completed"]),
@@ -78,6 +81,35 @@ export async function PATCH(
   emitToRoom(`user:${String(auth.user._id)}`, "appointment:updated", eventPayload);
   emitToRoom(`hospital:${String(apt.hospitalId)}`, "appointment:updated", eventPayload);
 
+  let emailSent = false;
+  let devPreview = false;
+
+  if (apt.status === "confirmed") {
+    try {
+      const [patient, hospital] = await Promise.all([
+        User.findById(apt.userId).select("name email").lean(),
+        Hospital.findById(apt.hospitalId).select("name").lean(),
+      ]);
+      if (patient?.email) {
+        const mailRes = await sendConsultationInviteEmail({
+          to: patient.email,
+          patientName: patient.name || "Patient",
+          doctorName: auth.user.name,
+          specialization: doctor.specialization,
+          hospitalName: hospital?.name || "Swasthya Kavach Partner Hospital",
+          date: apt.date,
+          slot: apt.slot,
+          consultationType: apt.consultationType,
+          appointmentId: String(apt._id),
+        });
+        emailSent = mailRes.sent;
+        devPreview = mailRes.previewMode;
+      }
+    } catch (mailErr) {
+      console.warn("Failed to send consultation invite email:", mailErr);
+    }
+  }
+
   const notifTitleMap: Record<string, string> = {
     confirmed: "Appointment Confirmed",
     rejected: "Appointment Declined",
@@ -92,9 +124,12 @@ export async function PATCH(
     completed: "appointment_completed",
   } as const;
 
+  const isTele =
+    apt.consultationType === "video" || apt.consultationType === "audio";
+
   const msg =
     apt.status === "confirmed"
-      ? `${auth.user.name} confirmed your ${apt.consultationType} appointment on ${apt.date} at ${apt.slot}.`
+      ? `${auth.user.name} confirmed your ${apt.consultationType} appointment on ${apt.date} at ${apt.slot}.${isTele ? " Join link emailed to you!" : ""}`
       : apt.status === "rejected"
         ? `${auth.user.name} declined your appointment (${apt.date} ${apt.slot}). Reason: ${apt.rejectReason}`
         : apt.status === "completed"
@@ -106,10 +141,21 @@ export async function PATCH(
     type: notifTypeMap[apt.status],
     title: notifTitleMap[apt.status],
     message: msg,
-    link: "/dashboard/user?tab=appointments",
+    link:
+      apt.status === "confirmed" && isTele
+        ? `/consultation/${String(apt._id)}`
+        : "/dashboard/user?tab=appointments",
   });
 
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
   return NextResponse.json({
-    message: `Appointment marked as ${apt.status}.`,
+    message:
+      apt.status === "confirmed" && isTele
+        ? "Appointment confirmed & consultation link emailed to patient."
+        : `Appointment marked as ${apt.status}.`,
+    meetLink: isTele ? `${baseUrl}/consultation/${String(apt._id)}` : undefined,
+    emailSent,
+    devPreview,
   });
 }

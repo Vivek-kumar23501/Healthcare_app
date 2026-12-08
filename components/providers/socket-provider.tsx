@@ -177,19 +177,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     });
 
     s.on("call:incoming", (payload: IncomingCallPayload) => {
-      const targetUrl = `/consultation/${payload.appointmentId}?incoming=1`;
-      toast({
-        title: `${payload.doctorName} started ${payload.consultationType} call`,
-        description: "Opening consultation room automatically...",
-        variant: "default",
-      });
-      if (!pathnameRef.current.startsWith(`/consultation/${payload.appointmentId}`)) {
-        router.push(targetUrl);
-      } else {
-        setIncomingCall(payload);
-        stopRingtone();
-        ringCleanupRef.current = startRingtone();
+      if (pathnameRef.current.startsWith(`/consultation/${payload.appointmentId}`)) {
+        return;
       }
+      setIncomingCall(payload);
+      stopRingtone();
+      ringCleanupRef.current = startRingtone();
     });
 
     s.on("call:missed", () => {
@@ -204,7 +197,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     socketRef.current = s;
     setSocket(s);
-  }, [refreshNotifications, router, stopRingtone, toast]);
+  }, [refreshNotifications, stopRingtone, toast]);
 
   React.useEffect(() => {
     if (
@@ -214,6 +207,22 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       connectIfAuthenticated();
     }
   }, [pathname, connectIfAuthenticated]);
+
+  // 5-second automatic notification sync when tab is visible
+  React.useEffect(() => {
+    if (
+      !pathname.startsWith("/dashboard") &&
+      !pathname.startsWith("/consultation")
+    ) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshNotifications();
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [pathname, refreshNotifications]);
 
   React.useEffect(() => {
     const onLogin = () => {
@@ -250,7 +259,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     const targetId = incomingCall.appointmentId;
     socket?.emit("call:accept", { appointmentId: targetId });
     setIncomingCall(null);
-    router.push(`/consultation/${targetId}?accepted=1`);
+    router.push(`/consultation/${targetId}`);
   }
 
   function handleDeclineCall() {

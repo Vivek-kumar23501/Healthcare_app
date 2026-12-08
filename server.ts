@@ -201,10 +201,26 @@ async function bootstrap() {
         }
         const room = `call:${appointmentId}`;
         socket.join(room);
+        const socketsInRoom = await io.in(room).fetchSockets();
+        const peerPresent = socketsInRoom.some((s) => s.id !== socket.id);
+
+        socket.emit("call:room-state", {
+          appointmentId,
+          participantCount: socketsInRoom.length,
+          peerPresent,
+        });
+
         socket.to(room).emit("call:peer-joined", {
           role: user.role,
           name: user.name,
         });
+
+        if (peerPresent && info.apt.callStatus !== "active") {
+          info.apt.callStatus = "active";
+          info.apt.callStartedAt = info.apt.callStartedAt || new Date();
+          await info.apt.save();
+          clearRingTimer(appointmentId);
+        }
       } catch (err) {
         console.error("call:join error:", err);
       }

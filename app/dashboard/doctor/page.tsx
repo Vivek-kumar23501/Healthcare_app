@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Building2,
   CalendarCheck,
@@ -9,6 +9,7 @@ import {
   Check,
   ClipboardList,
   Clock,
+  Copy,
   FilePlus2,
   LayoutDashboard,
   Phone,
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useSocket } from "@/components/providers/socket-provider";
+import { useLiveQuery } from "@/hooks/use-live-query";
 import { PatientHistoryPanel } from "@/components/consultation/patient-history-panel";
 import { PrescriptionForm } from "@/components/consultation/prescription-form";
 import { isWithinCallWindow } from "@/lib/call-window";
@@ -121,11 +123,22 @@ interface DoctorOverview {
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function DoctorDashboardPage() {
+  const router = useRouter();
   const { toast } = useToast();
   const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
-  const [loading, setLoading] = React.useState(true);
-  const [data, setData] = React.useState<DoctorOverview | null>(null);
+  const scheduleHydratedRef = React.useRef(false);
+
+  const { data, loading, mutate } = useLiveQuery<DoctorOverview>(
+    async () => {
+      const res = await fetch("/api/dashboard/doctor/overview", {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Failed to load doctor dashboard");
+      return res.json();
+    },
+    { refreshInterval: 5000 }
+  );
 
   // Schedule & profile state
   const [days, setDays] = React.useState<string[]>([]);
@@ -148,72 +161,44 @@ export default function DoctorDashboardPage() {
     appointmentId?: string;
   } | null>(null);
   const [updatingStatus, setUpdatingStatus] = React.useState(false);
-
-  const loadData = React.useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await fetch("/api/dashboard/doctor/overview", {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const json: DoctorOverview = await res.json();
-        setData(json);
-        if (!silent) {
-          setDays(json.profile.availability.days || []);
-          setStartTime(json.profile.availability.startTime || "09:00");
-          setEndTime(json.profile.availability.endTime || "17:00");
-          setFee(json.profile.fee ?? 500);
-          setQualification(json.profile.qualification || "");
-          setPhone(json.profile.phone || "");
-        }
-      }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+  const [startingCallId, setStartingCallId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    loadData(false);
     const params = new URLSearchParams(window.location.search);
     const tab = params.get("tab");
     if (tab) setActiveTab(tab);
-  }, [loadData]);
+  }, []);
 
-  // Real-time socket subscriptions + visible-tab auto-sync
   React.useEffect(() => {
-    const onSilentSync = () => {
-      if (document.visibilityState === "visible") {
-        loadData(true);
-      }
-    };
-    window.addEventListener("focus", onSilentSync);
-    const timer = setInterval(onSilentSync, 5000);
+    if (!data || scheduleHydratedRef.current) return;
+    scheduleHydratedRef.current = true;
+    setDays(data.profile.availability.days || []);
+    setStartTime(data.profile.availability.startTime || "09:00");
+    setEndTime(data.profile.availability.endTime || "17:00");
+    setFee(data.profile.fee ?? 500);
+    setQualification(data.profile.qualification || "");
+    setPhone(data.profile.phone || "");
+  }, [data]);
 
-    if (socket) {
-      const onLiveUpdate = () => loadData(true);
-      socket.on("appointment:created", onLiveUpdate);
-      socket.on("appointment:updated", onLiveUpdate);
-      socket.on("notification:new", onLiveUpdate);
-      socket.on("call:ended", onLiveUpdate);
-      socket.on("call:missed", onLiveUpdate);
-      socket.on("call:declined", onLiveUpdate);
-      return () => {
-        window.removeEventListener("focus", onSilentSync);
-        clearInterval(timer);
-        socket.off("appointment:created", onLiveUpdate);
-        socket.off("appointment:updated", onLiveUpdate);
-        socket.off("notification:new", onLiveUpdate);
-        socket.off("call:ended", onLiveUpdate);
-        socket.off("call:missed", onLiveUpdate);
-        socket.off("call:declined", onLiveUpdate);
-      };
-    }
-
+  // Real-time socket subscriptions -> immediate silent mutate()
+  React.useEffect(() => {
+    if (!socket) return;
+    const onLiveUpdate = () => mutate();
+    socket.on("appointment:created", onLiveUpdate);
+    socket.on("appointment:updated", onLiveUpdate);
+    socket.on("notification:new", onLiveUpdate);
+    socket.on("call:ended", onLiveUpdate);
+    socket.on("call:missed", onLiveUpdate);
+    socket.on("call:declined", onLiveUpdate);
     return () => {
-      window.removeEventListener("focus", onSilentSync);
-      clearInterval(timer);
+      socket.off("appointment:created", onLiveUpdate);
+      socket.off("appointment:updated", onLiveUpdate);
+      socket.off("notification:new", onLiveUpdate);
+      socket.off("call:ended", onLiveUpdate);
+      socket.off("call:missed", onLiveUpdate);
+      socket.off("call:declined", onLiveUpdate);
     };
-  }, [socket, loadData]);
+  }, [socket, mutate]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -250,13 +235,60 @@ export default function DoctorDashboardPage() {
         toast({ title: "Action failed", description: json.error, variant: "error" });
         return;
       }
-      toast({ title: json.message, variant: "success" });
+      toast({
+        title: json.message,
+        description: json.emailSent
+          ? "Google Meet join link emailed to patient."
+          : json.meetLink
+          ? `Meet link ready: ${json.meetLink}`
+          : undefined,
+        variant: "success",
+      });
       setAcceptTarget(null);
       setRejectTarget(null);
       setRejectReason("");
-      await loadData();
+      await mutate();
     } finally {
       setUpdatingStatus(false);
+    }
+  }
+
+  async function handleStartCallAndInvite(apt: DoctorAppointment) {
+    setStartingCallId(apt._id);
+    try {
+      const res = await fetch(`/api/consultation/${apt._id}/invite`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({
+          title: "Could not send call invite",
+          description: json.error || "Please try again.",
+          variant: "error",
+        });
+        return;
+      }
+      toast({
+        title:
+          apt.consultationType === "video"
+            ? "Meet link emailed to patient"
+            : "Audio call link emailed to patient",
+        description: "Opening consultation room now...",
+        variant: "success",
+      });
+      router.push(`/consultation/${apt._id}?start=1`);
+    } finally {
+      setStartingCallId(null);
+    }
+  }
+
+  async function handleCopyMeetLink(appointmentId: string) {
+    const link = `${window.location.origin}/consultation/${appointmentId}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast({ title: "Meet link copied", description: link, variant: "success" });
+    } catch {
+      toast({ title: "Copy failed", description: link, variant: "error" });
     }
   }
 
@@ -284,7 +316,7 @@ export default function DoctorDashboardPage() {
         return;
       }
       toast({ title: "Schedule & profile saved", variant: "success" });
-      await loadData();
+      await mutate();
     } finally {
       setSavingSchedule(false);
     }
@@ -299,7 +331,7 @@ export default function DoctorDashboardPage() {
   if (!loading && data?.mustChangePassword) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-sky-50 via-white to-teal-50/70 flex items-center justify-center p-4">
-        <ChangePasswordCard forced onSuccess={loadData} />
+        <ChangePasswordCard forced onSuccess={mutate} />
       </div>
     );
   }
@@ -506,28 +538,36 @@ export default function DoctorDashboardPage() {
                           </>
                         )}
                         {r.status === "confirmed" && isTele && (
-                          <span title={win.allowed ? "Start live call" : win.reason}>
-                            {win.allowed ? (
-                              <Button size="sm" variant="default" asChild>
-                                <Link href={`/consultation/${r._id}?start=1`}>
-                                  {r.consultationType === "video" ? (
-                                    <Video className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <Phone className="h-3.5 w-3.5" />
-                                  )}
-                                  {r.consultationType === "video"
-                                    ? "Start Video Call"
-                                    : "Start Audio Call"}
-                                </Link>
-                              </Button>
-                            ) : (
-                              <Button size="sm" variant="secondary" disabled>
-                                {r.consultationType === "video"
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span title={win.allowed ? "Email Meet link & open room" : win.reason}>
+                              <Button
+                                size="sm"
+                                variant={win.allowed ? "default" : "secondary"}
+                                disabled={!win.allowed || startingCallId === r._id}
+                                onClick={() => handleStartCallAndInvite(r)}
+                              >
+                                {r.consultationType === "video" ? (
+                                  <Video className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Phone className="h-3.5 w-3.5" />
+                                )}
+                                {startingCallId === r._id
+                                  ? "Inviting..."
+                                  : r.consultationType === "video"
                                   ? "Start Video Call"
                                   : "Start Audio Call"}
                               </Button>
-                            )}
-                          </span>
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleCopyMeetLink(r._id)}
+                              title="Copy consultation join link"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                              Copy Link
+                            </Button>
+                          </div>
                         )}
                         {(r.status === "confirmed" || r.status === "completed") && (
                           <Button
@@ -828,7 +868,7 @@ export default function DoctorDashboardPage() {
               patientName={rxTarget.patientName}
               onSaved={() => {
                 setRxTarget(null);
-                loadData();
+                mutate();
               }}
             />
           )}

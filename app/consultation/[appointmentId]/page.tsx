@@ -6,6 +6,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ClipboardList,
+  Copy,
   MessageSquare,
   Mic,
   MicOff,
@@ -266,14 +267,21 @@ export default function ConsultationRoomPage() {
     [appointmentId, ensureLocalMedia, socket]
   );
 
+  const makingOfferRef = React.useRef(false);
+
   const initiateOffer = React.useCallback(async () => {
-    if (!data || !socket) return;
-    const isVideo = data.appointment.consultationType === "video";
-    setConnState("connecting");
-    const pc = await createPeerConnection(data.iceServers, isVideo);
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    socket.emit("call:offer", { appointmentId, sdp: offer });
+    if (!data || !socket || makingOfferRef.current) return;
+    makingOfferRef.current = true;
+    try {
+      const isVideo = data.appointment.consultationType === "video";
+      setConnState("connecting");
+      const pc = await createPeerConnection(data.iceServers, isVideo);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit("call:offer", { appointmentId, sdp: offer });
+    } finally {
+      makingOfferRef.current = false;
+    }
   }, [appointmentId, createPeerConnection, data, socket]);
 
   // Socket signaling lifecycle
@@ -296,6 +304,12 @@ export default function ConsultationRoomPage() {
         setConnState("connecting");
       }
     });
+
+    const onRoomState = ({ peerPresent }: { peerPresent: boolean }) => {
+      if (peerPresent && data.role === "doctor") {
+        initiateOffer();
+      }
+    };
 
     const onPeerJoined = () => {
       if (data.role === "doctor") {
@@ -395,6 +409,7 @@ export default function ConsultationRoomPage() {
       }
     };
 
+    socket.on("call:room-state", onRoomState);
     socket.on("call:peer-joined", onPeerJoined);
     socket.on("call:accepted", onAccepted);
     socket.on("call:offer", onOffer);
@@ -408,6 +423,7 @@ export default function ConsultationRoomPage() {
     socket.on("appointment:updated", onPrescriptionUpdated);
 
     return () => {
+      socket.off("call:room-state", onRoomState);
       socket.off("call:peer-joined", onPeerJoined);
       socket.off("call:accepted", onAccepted);
       socket.off("call:offer", onOffer);
@@ -555,6 +571,23 @@ export default function ConsultationRoomPage() {
                     ? "Call Ended"
                     : "Connecting..."}
           </Badge>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const url = `${window.location.origin}/consultation/${appointment._id}`;
+              navigator.clipboard.writeText(url);
+              toast({
+                title: "Consultation link copied",
+                description: "Shareable with the appointment participant.",
+                variant: "success",
+              });
+            }}
+          >
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Copy Meet Link</span>
+          </Button>
 
           {role === "doctor" && (
             <Button

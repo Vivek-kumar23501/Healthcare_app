@@ -12,6 +12,7 @@ import {
   CalendarClock,
   ClipboardList,
   Clock,
+  Copy,
   ExternalLink,
   FileText,
   Info,
@@ -59,6 +60,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useSocket } from "@/components/providers/socket-provider";
+import { useLiveQuery } from "@/hooks/use-live-query";
 import { PrescriptionViewer } from "@/components/consultation/prescription-viewer";
 import type { SavedPrescription } from "@/components/consultation/prescription-form";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -163,7 +165,6 @@ export default function UserDashboardPage() {
   const { toast } = useToast();
   const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
-  const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<UserOverviewData | null>(null);
   const [doctors, setDoctors] = React.useState<PublicDoctor[]>([]);
   const [docSearch, setDocSearch] = React.useState("");
@@ -206,9 +207,10 @@ export default function UserDashboardPage() {
   const [cancelId, setCancelId] = React.useState<string | null>(null);
   const [cancelling, setCancelling] = React.useState(false);
 
-  const loadData = React.useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
+  const profileHydratedRef = React.useRef(false);
+
+  const { loading, mutate } = useLiveQuery(
+    async () => {
       const [ovRes, docRes] = await Promise.all([
         fetch("/api/dashboard/user/overview", { cache: "no-store" }),
         fetch("/api/public/doctors", { cache: "no-store" }),
@@ -216,7 +218,8 @@ export default function UserDashboardPage() {
       if (ovRes.ok) {
         const ov: UserOverviewData = await ovRes.json();
         setData(ov);
-        if (!silent) {
+        if (!profileHydratedRef.current) {
+          profileHydratedRef.current = true;
           setProfileName(ov.profile.name);
           setProfilePhone(ov.profile.phone);
           setProfileGender(ov.profile.gender || "Male");
@@ -230,49 +233,35 @@ export default function UserDashboardPage() {
         const dj = await docRes.json();
         setDoctors(dj.doctors || []);
       }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+      return true;
+    },
+    { refreshInterval: 5000 }
+  );
+
+  const loadData = React.useCallback(async () => {
+    await mutate();
+  }, [mutate]);
 
   React.useEffect(() => {
-    loadData(false);
     const params = new URLSearchParams(window.location.search);
     const tab = params.get("tab");
     if (tab) setActiveTab(tab);
-  }, [loadData]);
+  }, []);
 
-  // Real-time appointment updates over Socket.IO + focus/visibility auto-sync
   React.useEffect(() => {
-    const onSilentSync = () => {
-      if (document.visibilityState === "visible") {
-        loadData(true);
-      }
-    };
-    window.addEventListener("focus", onSilentSync);
-    const timer = setInterval(onSilentSync, 5000);
-
-    if (socket) {
-      const onUpdate = () => loadData(true);
-      socket.on("appointment:updated", onUpdate);
-      socket.on("notification:new", onUpdate);
-      socket.on("call:ended", onUpdate);
-      socket.on("call:missed", onUpdate);
-      return () => {
-        window.removeEventListener("focus", onSilentSync);
-        clearInterval(timer);
-        socket.off("appointment:updated", onUpdate);
-        socket.off("notification:new", onUpdate);
-        socket.off("call:ended", onUpdate);
-        socket.off("call:missed", onUpdate);
-      };
-    }
-
+    if (!socket) return;
+    const onUpdate = () => mutate();
+    socket.on("appointment:updated", onUpdate);
+    socket.on("notification:new", onUpdate);
+    socket.on("call:ended", onUpdate);
+    socket.on("call:missed", onUpdate);
     return () => {
-      window.removeEventListener("focus", onSilentSync);
-      clearInterval(timer);
+      socket.off("appointment:updated", onUpdate);
+      socket.off("notification:new", onUpdate);
+      socket.off("call:ended", onUpdate);
+      socket.off("call:missed", onUpdate);
     };
-  }, [socket, loadData]);
+  }, [socket, mutate]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -689,12 +678,36 @@ export default function UserDashboardPage() {
                     <div className="flex flex-wrap gap-1.5">
                       {r.status === "confirmed" &&
                         (r.consultationType === "video" ||
-                          r.consultationType === "audio") &&
-                        (r.callStatus === "ringing" ||
-                          r.callStatus === "active") && (
-                          <Button size="sm" variant="teal" asChild>
-                            <Link href={`/consultation/${r._id}`}>Join Call</Link>
-                          </Button>
+                          r.consultationType === "audio") && (
+                          <>
+                            <Button size="sm" variant="teal" asChild>
+                              <Link href={`/consultation/${r._id}`}>
+                                {r.consultationType === "video" ? (
+                                  <Video className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Phone className="h-3.5 w-3.5" />
+                                )}
+                                {r.consultationType === "video"
+                                  ? "Join Video Call"
+                                  : "Join Audio Call"}
+                              </Link>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                const url = `${window.location.origin}/consultation/${r._id}`;
+                                navigator.clipboard.writeText(url);
+                                toast({
+                                  title: "Meet link copied",
+                                  variant: "success",
+                                });
+                              }}
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                              Copy Link
+                            </Button>
+                          </>
                         )}
                       {r.prescription && (
                         <Button

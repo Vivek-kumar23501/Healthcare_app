@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { useSocket } from "@/components/providers/socket-provider";
+import { useLiveQuery } from "@/hooks/use-live-query";
 import { cn, formatCurrency } from "@/lib/utils";
 
 interface HospitalDoctor {
@@ -100,8 +101,17 @@ export default function HospitalDashboardPage() {
   const { toast } = useToast();
   const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
-  const [loading, setLoading] = React.useState(true);
-  const [data, setData] = React.useState<HospitalOverview | null>(null);
+  const profileHydratedRef = React.useRef(false);
+  const { data, loading, mutate } = useLiveQuery<HospitalOverview>(
+    async () => {
+      const res = await fetch("/api/dashboard/hospital/overview", {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Failed to load hospital dashboard");
+      return res.json();
+    },
+    { refreshInterval: 5000 }
+  );
   const [tempCredBanner, setTempCredBanner] = React.useState<{
     email: string;
     password: string;
@@ -146,61 +156,29 @@ export default function HospitalDashboardPage() {
   const [hDepts, setHDepts] = React.useState("");
   const [savingProfile, setSavingProfile] = React.useState(false);
 
-  const loadData = React.useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await fetch("/api/dashboard/hospital/overview", {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const json: HospitalOverview = await res.json();
-        setData(json);
-        if (!silent) {
-          setHName(json.hospital.name);
-          setHPhone(json.hospital.phone);
-          setHAddress(json.hospital.address);
-          setHCity(json.hospital.city);
-          setHState(json.hospital.state);
-          setHPin(json.hospital.pincode);
-          setHType(json.hospital.type);
-          setHDepts(json.hospital.departments.join(", "));
-        }
-      }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+  React.useEffect(() => {
+    if (!data || profileHydratedRef.current) return;
+    profileHydratedRef.current = true;
+    setHName(data.hospital.name);
+    setHPhone(data.hospital.phone);
+    setHAddress(data.hospital.address);
+    setHCity(data.hospital.city);
+    setHState(data.hospital.state);
+    setHPin(data.hospital.pincode);
+    setHType(data.hospital.type);
+    setHDepts(data.hospital.departments.join(", "));
+  }, [data]);
 
   React.useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  React.useEffect(() => {
-    const onSilentSync = () => {
-      if (document.visibilityState === "visible") {
-        loadData(true);
-      }
-    };
-    window.addEventListener("focus", onSilentSync);
-    const timer = setInterval(onSilentSync, 5000);
-
-    if (socket) {
-      const onLive = () => loadData(true);
-      socket.on("appointment:created", onLive);
-      socket.on("appointment:updated", onLive);
-      return () => {
-        window.removeEventListener("focus", onSilentSync);
-        clearInterval(timer);
-        socket.off("appointment:created", onLive);
-        socket.off("appointment:updated", onLive);
-      };
-    }
-
+    if (!socket) return;
+    const onLive = () => mutate();
+    socket.on("appointment:created", onLive);
+    socket.on("appointment:updated", onLive);
     return () => {
-      window.removeEventListener("focus", onSilentSync);
-      clearInterval(timer);
+      socket.off("appointment:created", onLive);
+      socket.off("appointment:updated", onLive);
     };
-  }, [socket, loadData]);
+  }, [socket, mutate]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -252,7 +230,7 @@ export default function HospitalDashboardPage() {
       setDocSpec("");
       setDocQual("");
       setDocLicense("");
-      await loadData();
+      await mutate();
       setActiveTab("manage-doctors");
     } finally {
       setCreatingDoc(false);
@@ -270,7 +248,7 @@ export default function HospitalDashboardPage() {
       toast({ title: "Action failed", description: json.error, variant: "error" });
     } else {
       toast({ title: json.message, variant: "success" });
-      await loadData();
+      await mutate();
     }
   }
 
@@ -322,7 +300,7 @@ export default function HospitalDashboardPage() {
       }
       toast({ title: "Doctor updated", variant: "success" });
       setEditingDoc(null);
-      await loadData();
+      await mutate();
     } finally {
       setSavingEdit(false);
     }
@@ -355,7 +333,7 @@ export default function HospitalDashboardPage() {
         return;
       }
       toast({ title: "Hospital profile saved", variant: "success" });
-      await loadData();
+      await mutate();
     } finally {
       setSavingProfile(false);
     }
@@ -364,7 +342,7 @@ export default function HospitalDashboardPage() {
   if (!loading && data?.mustChangePassword) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-sky-50 via-white to-teal-50/70 flex items-center justify-center p-4">
-        <ChangePasswordCard forced onSuccess={loadData} />
+        <ChangePasswordCard forced onSuccess={mutate} />
       </div>
     );
   }

@@ -48,6 +48,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
+import { useLiveQuery } from "@/hooks/use-live-query";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 interface AdminHospital {
@@ -120,8 +121,16 @@ const PIE_COLORS = ["#F59E0B", "#0EA5E9", "#10B981", "#F43F5E"];
 export default function AdminDashboardPage() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = React.useState("overview");
-  const [loading, setLoading] = React.useState(true);
-  const [data, setData] = React.useState<AdminOverview | null>(null);
+  const { data, loading, mutate } = useLiveQuery<AdminOverview>(
+    async () => {
+      const res = await fetch("/api/dashboard/admin/overview", {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Failed to load admin dashboard");
+      return res.json();
+    },
+    { refreshInterval: 5000 }
+  );
   const [meEmail, setMeEmail] = React.useState("admin@swasthyakavach.health");
   const [meName, setMeName] = React.useState("Swasthya Kavach Admin");
   const [tempCredBanner, setTempCredBanner] = React.useState<{
@@ -150,31 +159,17 @@ export default function AdminDashboardPage() {
   // Contact view dialog
   const [selectedContact, setSelectedContact] = React.useState<AdminContact | null>(null);
 
-  const loadData = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const [ovRes, meRes] = await Promise.all([
-        fetch("/api/dashboard/admin/overview"),
-        fetch("/api/auth/me"),
-      ]);
-      if (ovRes.ok) {
-        setData(await ovRes.json());
-      }
-      if (meRes.ok) {
-        const mj = await meRes.json();
-        if (mj.user) {
+  React.useEffect(() => {
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((mj) => {
+        if (mj?.user) {
           setMeEmail(mj.user.email);
           setMeName(mj.user.name);
         }
-      }
-    } finally {
-      setLoading(false);
-    }
+      })
+      .catch(() => {});
   }, []);
-
-  React.useEffect(() => {
-    loadData();
-  }, [loadData]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview & Charts", icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -237,7 +232,7 @@ export default function AdminDashboardPage() {
       setHCity("");
       setHState("");
       setHPincode("");
-      await loadData();
+      await mutate();
       setActiveTab("manage-hospitals");
     } finally {
       setCreatingHospital(false);
@@ -255,7 +250,7 @@ export default function AdminDashboardPage() {
       toast({ title: "Failed", description: json.error, variant: "error" });
     } else {
       toast({ title: json.message, variant: "success" });
-      await loadData();
+      await mutate();
     }
   }
 
@@ -295,7 +290,7 @@ export default function AdminDashboardPage() {
         toast({ title: "Delete failed", description: json.error, variant: "error" });
       } else {
         toast({ title: "Hospital deleted", variant: "success" });
-        await loadData();
+        await mutate();
       }
     } finally {
       setBusyAction(false);
@@ -312,7 +307,7 @@ export default function AdminDashboardPage() {
       toast({ title: "Action failed", description: json.error, variant: "error" });
     } else {
       toast({ title: json.message, variant: "success" });
-      await loadData();
+      await mutate();
     }
   }
 
@@ -320,7 +315,7 @@ export default function AdminDashboardPage() {
     setSelectedContact(c);
     if (c.status === "new") {
       await fetch(`/api/dashboard/admin/contacts/${c._id}`, { method: "PATCH" });
-      await loadData();
+      await mutate();
     }
   }
 
