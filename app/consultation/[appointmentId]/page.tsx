@@ -2,29 +2,28 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import {
   ArrowLeft,
+  CheckCircle2,
   ClipboardList,
   Copy,
+  ExternalLink,
+  Mail,
   MessageSquare,
-  Mic,
-  MicOff,
   PanelRightClose,
   PanelRightOpen,
   Phone,
-  PhoneOff,
   Send,
   ShieldAlert,
   Video,
-  VideoOff,
 } from "lucide-react";
-import { useSocket } from "@/components/providers/socket-provider";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -45,11 +44,13 @@ interface ChatMsg {
 
 interface ConsultationData {
   role: "user" | "doctor";
-  iceServers: RTCIceServer[];
+  userEmail: string;
+  userName: string;
   appointment: {
     _id: string;
     patientId: string;
     patientName: string;
+    patientEmail: string;
     doctorId: string;
     doctorName: string;
     specialization: string;
@@ -59,443 +60,164 @@ interface ConsultationData {
     reason: string;
     status: string;
     consultationType: "in-person" | "video" | "audio";
-    callStatus: string;
-    callDuration: number;
+    meetingLink: string;
+    participantJoinUrl: string;
+    isEmbeddable: boolean;
   };
   messages: ChatMsg[];
   prescription: SavedPrescription | null;
 }
 
-type ConnState =
-  | "initializing"
-  | "ringing"
-  | "connecting"
-  | "connected"
-  | "reconnecting"
-  | "ended";
-
 export default function ConsultationRoomPage() {
   const params = useParams<{ appointmentId: string }>();
-  const searchParams = useSearchParams();
   const appointmentId = params.appointmentId;
-  const shouldAutoStart = searchParams.get("start") === "1";
-  const shouldAutoAccept = searchParams.get("incoming") === "1";
-
-  const { socket, connected } = useSocket();
   const { toast } = useToast();
 
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [data, setData] = React.useState<ConsultationData | null>(null);
 
-  const [connState, setConnState] = React.useState<ConnState>("initializing");
-  const [mediaError, setMediaError] = React.useState<string | null>(null);
-  const [micMuted, setMicMuted] = React.useState(false);
-  const [camOff, setCamOff] = React.useState(false);
-  const [elapsedSec, setElapsedSec] = React.useState(0);
-  const elapsedSecRef = React.useRef(0);
-  elapsedSecRef.current = elapsedSec;
-
   const [messages, setMessages] = React.useState<ChatMsg[]>([]);
   const [chatInput, setChatInput] = React.useState("");
+  const [sendingChat, setSendingChat] = React.useState(false);
   const [showChat, setShowChat] = React.useState(true);
   const [showHistory, setShowHistory] = React.useState(false);
+  const [showRxForm, setShowRxForm] = React.useState(false);
+
+  const [customMeetLink, setCustomMeetLink] = React.useState("");
+  const [savingMeetLink, setSavingMeetLink] = React.useState(false);
+  const [sendingInvite, setSendingInvite] = React.useState(false);
 
   const [prescription, setPrescription] =
     React.useState<SavedPrescription | null>(null);
-  const [callEndedSummary, setCallEndedSummary] = React.useState<{
-    duration: number;
-    status: string;
-  } | null>(null);
 
-  const localVideoRef = React.useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = React.useRef<HTMLVideoElement | null>(null);
-  const remoteAudioRef = React.useRef<HTMLAudioElement | null>(null);
-  const pcRef = React.useRef<RTCPeerConnection | null>(null);
-  const localStreamRef = React.useRef<MediaStream | null>(null);
-  const pendingCandidatesRef = React.useRef<RTCIceCandidateInit[]>([]);
   const chatEndRef = React.useRef<HTMLDivElement | null>(null);
-  const startedRef = React.useRef(false);
-  const acceptedRef = React.useRef(false);
+  const initialHydratedRef = React.useRef(false);
 
-  // Load consultation metadata
-  React.useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      try {
-        const res = await fetch(`/api/consultation/${appointmentId}`, {
-          cache: "no-store",
-        });
-        const json = await res.json();
-        if (!res.ok) {
-          if (active) setError(json.error || "Unable to open consultation.");
-          return;
-        }
-        if (!active) return;
-        setData(json);
-        setMessages(json.messages || []);
-        setPrescription(json.prescription || null);
+  const fetchRoom = React.useCallback(async (silent = false) => {
+    if (!appointmentId) return;
+    if (!silent) setLoading(true);
+    try {
+      const res = await fetch(`/api/consultation/${appointmentId}`, {
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        if (!silent) setError(json.error || "Unable to open consultation.");
+        return;
+      }
+      setData(json);
+      setMessages(json.messages || []);
+      setPrescription(json.prescription || null);
+      if (!initialHydratedRef.current) {
+        initialHydratedRef.current = true;
+        setCustomMeetLink(json.appointment?.meetingLink || "");
         if (json.role === "doctor") {
           setShowHistory(true);
         }
-      } catch {
-        if (active) setError("Network error loading consultation.");
-      } finally {
-        if (active) setLoading(false);
       }
+    } catch {
+      if (!silent) setError("Network error loading consultation.");
+    } finally {
+      if (!silent) setLoading(false);
     }
-    if (appointmentId) load();
-    return () => {
-      active = false;
-    };
   }, [appointmentId]);
 
-  // Timer while connected
   React.useEffect(() => {
-    if (connState !== "connected") return;
-    const t = setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [connState]);
+    fetchRoom(false);
+  }, [fetchRoom]);
+
+  // Auto-sync chat, meeting link updates, & prescriptions every 4 seconds via HTTP
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchRoom(true);
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [fetchRoom]);
 
   React.useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  const stopMediaAndPeer = React.useCallback(() => {
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => track.stop());
-      localStreamRef.current = null;
-    }
-    if (pcRef.current) {
-      pcRef.current.close();
-      pcRef.current = null;
-    }
-  }, []);
-
-  const ensureLocalMedia = React.useCallback(
-    async (isVideo: boolean): Promise<MediaStream | null> => {
-      if (localStreamRef.current) return localStreamRef.current;
-      if (
-        typeof navigator === "undefined" ||
-        !navigator.mediaDevices?.getUserMedia
-      ) {
-        setMediaError(
-          "Your browser does not support camera/microphone access here. Use HTTPS or localhost."
-        );
-        return null;
-      }
-
-      try {
-        setMediaError(null);
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: isVideo ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-        });
-        localStreamRef.current = stream;
-        if (localVideoRef.current && isVideo) {
-          localVideoRef.current.srcObject = stream;
-        }
-        return stream;
-      } catch (err: unknown) {
-        const name = (err as { name?: string })?.name || "";
-        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-          setMediaError(
-            "Camera/microphone permission was denied. Please allow access in browser site settings and click Retry."
-          );
-        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-          setMediaError(
-            "No camera or microphone was detected on this device. Connect a device and click Retry."
-          );
-        } else {
-          setMediaError(
-            "Unable to access camera/microphone. Check permissions or close other apps using your camera."
-          );
-        }
-        return null;
-      }
-    },
-    []
-  );
-
-  const createPeerConnection = React.useCallback(
-    async (iceServers: RTCIceServer[], isVideo: boolean) => {
-      if (pcRef.current) {
-        pcRef.current.close();
-      }
-      const pc = new RTCPeerConnection({ iceServers });
-      pcRef.current = pc;
-
-      const stream = await ensureLocalMedia(isVideo);
-      if (stream) {
-        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-      }
-
-      pc.ontrack = (event) => {
-        const [remoteStream] = event.streams;
-        if (!remoteStream) return;
-        if (isVideo && remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = remoteStream;
-        }
-        if (remoteAudioRef.current) {
-          remoteAudioRef.current.srcObject = remoteStream;
-        }
-      };
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate && socket) {
-          socket.emit("call:ice-candidate", {
-            appointmentId,
-            candidate: event.candidate.toJSON(),
-          });
-        }
-      };
-
-      pc.oniceconnectionstatechange = () => {
-        const st = pc.iceConnectionState;
-        if (st === "connected" || st === "completed") {
-          setConnState("connected");
-        } else if (st === "disconnected") {
-          setConnState("reconnecting");
-        } else if (st === "checking") {
-          setConnState("connecting");
-        }
-      };
-
-      return pc;
-    },
-    [appointmentId, ensureLocalMedia, socket]
-  );
-
-  const makingOfferRef = React.useRef(false);
-
-  const initiateOffer = React.useCallback(async () => {
-    if (!data || !socket || makingOfferRef.current) return;
-    makingOfferRef.current = true;
-    try {
-      const isVideo = data.appointment.consultationType === "video";
-      setConnState("connecting");
-      const pc = await createPeerConnection(data.iceServers, isVideo);
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      socket.emit("call:offer", { appointmentId, sdp: offer });
-    } finally {
-      makingOfferRef.current = false;
-    }
-  }, [appointmentId, createPeerConnection, data, socket]);
-
-  // Socket signaling lifecycle
-  React.useEffect(() => {
-    if (!socket || !data || !connected) return;
-    const isVideo = data.appointment.consultationType === "video";
-
-    ensureLocalMedia(isVideo).then(() => {
-      socket.emit("call:join", { appointmentId });
-
-      if (data.role === "doctor" && shouldAutoStart && !startedRef.current) {
-        startedRef.current = true;
-        setConnState("ringing");
-        socket.emit("call:start", { appointmentId });
-      } else if (data.role === "user" && shouldAutoAccept && !acceptedRef.current) {
-        acceptedRef.current = true;
-        setConnState("connecting");
-        socket.emit("call:accept", { appointmentId });
-      } else {
-        setConnState("connecting");
-      }
-    });
-
-    const onRoomState = ({ peerPresent }: { peerPresent: boolean }) => {
-      if (peerPresent && data.role === "doctor") {
-        initiateOffer();
-      }
-    };
-
-    const onPeerJoined = () => {
-      if (data.role === "doctor") {
-        initiateOffer();
-      }
-    };
-
-    const onAccepted = () => {
-      if (data.role === "doctor") {
-        toast({ title: "Patient joined the call", variant: "success" });
-        initiateOffer();
-      }
-    };
-
-    const onOffer = async ({ sdp }: { sdp: RTCSessionDescriptionInit }) => {
-      setConnState("connecting");
-      const pc = await createPeerConnection(data.iceServers, isVideo);
-      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-      for (const cand of pendingCandidatesRef.current) {
-        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-      }
-      pendingCandidatesRef.current = [];
-
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      socket.emit("call:answer", { appointmentId, sdp: answer });
-    };
-
-    const onAnswer = async ({ sdp }: { sdp: RTCSessionDescriptionInit }) => {
-      const pc = pcRef.current;
-      if (!pc) return;
-      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-      for (const cand of pendingCandidatesRef.current) {
-        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-      }
-      pendingCandidatesRef.current = [];
-    };
-
-    const onIce = async ({
-      candidate,
-    }: {
-      candidate: RTCIceCandidateInit;
-    }) => {
-      const pc = pcRef.current;
-      if (pc && pc.remoteDescription) {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
-      } else {
-        pendingCandidatesRef.current.push(candidate);
-      }
-    };
-
-    const onDeclined = () => {
-      stopMediaAndPeer();
-      setConnState("ended");
-      setCallEndedSummary({ duration: 0, status: "declined" });
-      toast({ title: "Patient declined the call", variant: "error" });
-    };
-
-    const onMissed = () => {
-      stopMediaAndPeer();
-      setConnState("ended");
-      setCallEndedSummary({ duration: 0, status: "missed" });
-      toast({ title: "No answer (call missed)", variant: "error" });
-    };
-
-    const onEnded = (payload: { duration?: number; callStatus?: string }) => {
-      stopMediaAndPeer();
-      setConnState("ended");
-      setCallEndedSummary({
-        duration: payload.duration ?? elapsedSecRef.current,
-        status: payload.callStatus || "completed",
-      });
-    };
-
-    const onCallError = (payload: { message: string }) => {
-      toast({ title: "Call Notice", description: payload.message, variant: "error" });
-    };
-
-    const onChatMessage = (msg: ChatMsg) => {
-      setMessages((prev) =>
-        prev.some((m) => m._id === msg._id) ? prev : [...prev, msg]
-      );
-    };
-
-    const onPrescriptionUpdated = async (payload: {
-      appointmentId: string;
-      prescriptionId?: string;
-    }) => {
-      if (payload.appointmentId === appointmentId && payload.prescriptionId) {
-        const rxRes = await fetch(
-          `/api/consultation/${appointmentId}/prescription`
-        );
-        if (rxRes.ok) {
-          const rxJson = await rxRes.json();
-          if (rxJson.prescription) setPrescription(rxJson.prescription);
-        }
-      }
-    };
-
-    socket.on("call:room-state", onRoomState);
-    socket.on("call:peer-joined", onPeerJoined);
-    socket.on("call:accepted", onAccepted);
-    socket.on("call:offer", onOffer);
-    socket.on("call:answer", onAnswer);
-    socket.on("call:ice-candidate", onIce);
-    socket.on("call:declined", onDeclined);
-    socket.on("call:missed", onMissed);
-    socket.on("call:ended", onEnded);
-    socket.on("call:error", onCallError);
-    socket.on("chat:message", onChatMessage);
-    socket.on("appointment:updated", onPrescriptionUpdated);
-
-    return () => {
-      socket.off("call:room-state", onRoomState);
-      socket.off("call:peer-joined", onPeerJoined);
-      socket.off("call:accepted", onAccepted);
-      socket.off("call:offer", onOffer);
-      socket.off("call:answer", onAnswer);
-      socket.off("call:ice-candidate", onIce);
-      socket.off("call:declined", onDeclined);
-      socket.off("call:missed", onMissed);
-      socket.off("call:ended", onEnded);
-      socket.off("call:error", onCallError);
-      socket.off("chat:message", onChatMessage);
-      socket.off("appointment:updated", onPrescriptionUpdated);
-    };
-  }, [
-    appointmentId,
-    connected,
-    createPeerConnection,
-    data,
-    ensureLocalMedia,
-    initiateOffer,
-    shouldAutoAccept,
-    shouldAutoStart,
-    socket,
-    stopMediaAndPeer,
-    toast,
-  ]);
-
-  React.useEffect(() => {
-    return () => {
-      stopMediaAndPeer();
-    };
-  }, [stopMediaAndPeer]);
-
-  function toggleMic() {
-    const stream = localStreamRef.current;
-    if (!stream) return;
-    const next = !micMuted;
-    stream.getAudioTracks().forEach((t) => {
-      t.enabled = !next;
-    });
-    setMicMuted(next);
-  }
-
-  function toggleCam() {
-    const stream = localStreamRef.current;
-    if (!stream) return;
-    const next = !camOff;
-    stream.getVideoTracks().forEach((t) => {
-      t.enabled = !next;
-    });
-    setCamOff(next);
-  }
-
-  function handleEndCall() {
-    socket?.emit("call:end", { appointmentId });
-    stopMediaAndPeer();
-    setConnState("ended");
-    setCallEndedSummary({ duration: elapsedSec, status: "completed" });
-  }
-
-  function handleSendChat(e: React.FormEvent) {
+  async function handleSendChat(e: React.FormEvent) {
     e.preventDefault();
     const clean = chatInput.trim();
-    if (!clean || !socket) return;
-    socket.emit("chat:send", { appointmentId, text: clean });
-    setChatInput("");
+    if (!clean || sendingChat) return;
+    setSendingChat(true);
+    try {
+      const res = await fetch(`/api/consultation/${appointmentId}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: "Message failed", description: json.error, variant: "error" });
+        return;
+      }
+      setMessages((prev) => [...prev, json.message]);
+      setChatInput("");
+    } finally {
+      setSendingChat(false);
+    }
   }
 
-  const formatTimer = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  };
+  async function handleSaveCustomMeetLink(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanUrl = customMeetLink.trim();
+    if (!cleanUrl || !/^https?:\/\/.+/i.test(cleanUrl)) {
+      toast({
+        title: "Invalid meeting URL",
+        description: "Paste a valid https:// Google Meet or meeting link.",
+        variant: "error",
+      });
+      return;
+    }
+    setSavingMeetLink(true);
+    try {
+      const res = await fetch(`/api/consultation/${appointmentId}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ meetingLink: cleanUrl }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: "Save failed", description: json.error, variant: "error" });
+        return;
+      }
+      toast({
+        title: "Meeting link updated & emailed to patient",
+        description: json.meetingLink,
+        variant: "success",
+      });
+      await fetchRoom(true);
+    } finally {
+      setSavingMeetLink(false);
+    }
+  }
+
+  async function handleResendEmailInvite() {
+    setSendingInvite(true);
+    try {
+      const res = await fetch(`/api/consultation/${appointmentId}/invite`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: "Invite failed", description: json.error, variant: "error" });
+        return;
+      }
+      toast({
+        title: "Invitation emailed to patient",
+        description: "Patient can join directly from email or their dashboard.",
+        variant: "success",
+      });
+    } finally {
+      setSendingInvite(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -525,10 +247,15 @@ export default function ConsultationRoomPage() {
     );
   }
 
-  const { appointment, role } = data;
+  const { appointment, role, userEmail } = data;
   const isVideo = appointment.consultationType === "video";
   const dashboardHref =
     role === "doctor" ? "/dashboard/doctor" : "/dashboard/user";
+  const activeMeetUrl =
+    appointment.participantJoinUrl || appointment.meetingLink;
+  const isGoogleMeet = (appointment.meetingLink || "")
+    .toLowerCase()
+    .includes("meet.google.com");
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -549,59 +276,73 @@ export default function ConsultationRoomPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <Badge
-            variant={
-              connState === "connected"
-                ? "success"
-                : connState === "reconnecting"
-                  ? "warning"
-                  : connState === "ended"
-                    ? "neutral"
-                    : "default"
-            }
-          >
-            {connState === "ringing"
-              ? "Ringing patient..."
-              : connState === "connected"
-                ? `Connected · ${formatTimer(elapsedSec)}`
-                : connState === "reconnecting"
-                  ? "Reconnecting..."
-                  : connState === "ended"
-                    ? "Call Ended"
-                    : "Connecting..."}
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={appointment.status === "completed" ? "teal" : "success"}>
+            {appointment.status === "completed"
+              ? "Completed"
+              : isGoogleMeet
+                ? "Google Meet Ready"
+                : "Instant Video/Audio Room"}
           </Badge>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const url = `${window.location.origin}/consultation/${appointment._id}`;
-              navigator.clipboard.writeText(url);
-              toast({
-                title: "Consultation link copied",
-                description: "Shareable with the appointment participant.",
-                variant: "success",
-              });
-            }}
-          >
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Copy Meet Link</span>
-          </Button>
+          {activeMeetUrl && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(appointment.meetingLink || activeMeetUrl);
+                  toast({
+                    title: "Meeting link copied",
+                    description: "Shareable with the appointment participant.",
+                    variant: "success",
+                  });
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Copy Meet Link</span>
+              </Button>
+
+              <Button size="sm" variant="teal" asChild>
+                <a
+                  href={activeMeetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  Open in New Tab
+                </a>
+              </Button>
+            </>
+          )}
 
           {role === "doctor" && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setShowHistory((v) => !v)}
-            >
-              {showHistory ? (
-                <PanelRightClose className="h-4 w-4" />
-              ) : (
-                <PanelRightOpen className="h-4 w-4" />
-              )}
-              <span className="hidden sm:inline">Patient History</span>
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={sendingInvite}
+                onClick={handleResendEmailInvite}
+              >
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {sendingInvite ? "Emailing..." : "Email Invite"}
+                </span>
+              </Button>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory ? (
+                  <PanelRightClose className="h-4 w-4" />
+                ) : (
+                  <PanelRightOpen className="h-4 w-4" />
+                )}
+                <span className="hidden sm:inline">Patient History</span>
+              </Button>
+            </>
           )}
 
           <Button size="sm" variant="ghost" asChild>
@@ -615,7 +356,7 @@ export default function ConsultationRoomPage() {
 
       <main className="flex-1 p-4 sm:p-6">
         <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-12">
-          {/* Primary Video / Audio Stage or Post-Call Summary */}
+          {/* Primary Meeting Stage + Doctor Controls / Prescription */}
           <div
             className={
               showHistory && role === "doctor"
@@ -625,43 +366,35 @@ export default function ConsultationRoomPage() {
                   : "lg:col-span-12 space-y-6"
             }
           >
-            {mediaError && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-              >
-                <span>{mediaError}</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => ensureLocalMedia(isVideo)}
-                >
-                  Retry Media
-                </Button>
-              </div>
-            )}
-
-            {connState === "ended" ? (
+            {appointment.status === "completed" || showRxForm ? (
               <div className="space-y-6">
                 <Card className="border-sky-100">
                   <CardContent className="p-6 flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <Badge variant="teal">
-                        {callEndedSummary?.status || "completed"}
-                      </Badge>
+                      <Badge variant="teal">{appointment.status}</Badge>
                       <h2 className="mt-2 font-heading text-2xl font-bold text-slate-900">
-                        Consultation Session Ended
+                        {appointment.status === "completed"
+                          ? "Consultation Completed"
+                          : "Write Consultation Prescription"}
                       </h2>
                       <p className="text-sm text-slate-600">
-                        Call duration:{" "}
-                        <strong>
-                          {formatTimer(callEndedSummary?.duration ?? elapsedSec)}
-                        </strong>
+                        {appointment.date} · {appointment.slot} ·{" "}
+                        {appointment.hospitalName}
                       </p>
                     </div>
-                    <Button variant="outline" asChild>
-                      <Link href={dashboardHref}>Back to Dashboard</Link>
-                    </Button>
+                    <div className="flex gap-2">
+                      {appointment.status !== "completed" && (
+                        <Button
+                          variant="outline"
+                          onClick={() => setShowRxForm(false)}
+                        >
+                          Back to Meeting Stage
+                        </Button>
+                      )}
+                      <Button variant="outline" asChild>
+                        <Link href={dashboardHref}>Back to Dashboard</Link>
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
 
@@ -670,7 +403,10 @@ export default function ConsultationRoomPage() {
                     appointmentId={appointment._id}
                     patientName={appointment.patientName}
                     initial={prescription}
-                    onSaved={(rx) => setPrescription(rx)}
+                    onSaved={(rx) => {
+                      setPrescription(rx);
+                      fetchRoom(true);
+                    }}
                   />
                 ) : prescription ? (
                   <PrescriptionViewer
@@ -696,111 +432,165 @@ export default function ConsultationRoomPage() {
                 )}
               </div>
             ) : (
-              <Card className="overflow-hidden border-slate-200 bg-slate-900 text-white shadow-soft">
-                <div className="relative aspect-video w-full bg-slate-950 flex items-center justify-center">
-                  {/* Remote Audio element always mounted */}
-                  <audio ref={remoteAudioRef} autoPlay playsInline />
-
-                  {isVideo ? (
-                    <video
-                      ref={remoteVideoRef}
-                      autoPlay
-                      playsInline
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center gap-3 text-center p-6">
-                      <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-teal-600 shadow-lg">
-                        <Phone className="h-10 w-10 text-white" />
-                      </div>
-                      <p className="font-heading text-xl font-semibold">
-                        {role === "doctor"
-                          ? appointment.patientName
-                          : appointment.doctorName}
-                      </p>
-                      <p className="text-sm text-slate-300">
-                        Audio Teleconsultation ·{" "}
-                        {connState === "connected"
-                          ? formatTimer(elapsedSec)
-                          : connState}
-                      </p>
-                    </div>
-                  )}
-
-                  {connState !== "connected" && isVideo && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/50">
-                      <div className="rounded-2xl bg-slate-900/90 px-5 py-3 text-sm font-medium text-sky-200">
-                        {connState === "ringing"
-                          ? `Calling ${appointment.patientName}...`
-                          : "Waiting for peer media stream..."}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Local PiP video */}
-                  {isVideo && (
-                    <div className="absolute bottom-4 right-4 h-28 w-40 sm:h-36 sm:w-52 overflow-hidden rounded-xl border-2 border-white/30 bg-slate-800 shadow-lg">
-                      <video
-                        ref={localVideoRef}
-                        autoPlay
-                        muted
-                        playsInline
-                        className="h-full w-full object-cover"
+              <div className="space-y-4">
+                {/* Embedded MiroTalk Room OR Google Meet Launch Card */}
+                {appointment.isEmbeddable && activeMeetUrl ? (
+                  <Card className="overflow-hidden border-slate-200 bg-slate-950 shadow-soft">
+                    <div className="relative h-[540px] w-full bg-slate-950">
+                      <iframe
+                        src={activeMeetUrl}
+                        title="Swasthya Kavach Live Consultation Room"
+                        allow="camera; microphone; display-capture; autoplay; clipboard-write; fullscreen"
+                        allowFullScreen
+                        className="h-full w-full border-0"
                       />
                     </div>
-                  )}
-                </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 px-4 py-3 text-white">
+                      <p className="text-xs text-slate-300">
+                        {isVideo
+                          ? "HD Video & Audio Call powered by MiroTalk P2P (no login required)."
+                          : "Audio Consultation Room powered by MiroTalk P2P (no login required)."}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="border-slate-700 bg-slate-800 text-white hover:bg-slate-700"
+                          onClick={() => setShowChat((v) => !v)}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Chat ({messages.length})
+                        </Button>
+                        {role === "doctor" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="teal"
+                            onClick={() => setShowRxForm(true)}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Complete & Write Rx
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                ) : (
+                  <Card className="border-sky-200 bg-gradient-to-br from-sky-50 via-white to-teal-50/60 shadow-soft">
+                    <CardContent className="p-8 text-center space-y-5">
+                      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-teal-600 text-white shadow-lg">
+                        {isVideo ? (
+                          <Video className="h-9 w-9" />
+                        ) : (
+                          <Phone className="h-9 w-9" />
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        <Badge variant="teal">
+                          {isGoogleMeet ? "Google Meet Session" : "External Meeting Room"}
+                        </Badge>
+                        <h1 className="font-heading text-2xl font-bold text-slate-900">
+                          {role === "doctor"
+                            ? `Ready to Meet ${appointment.patientName}`
+                            : `Join ${appointment.doctorName} on ${isGoogleMeet ? "Google Meet" : "Video/Audio Call"}`}
+                        </h1>
+                        <p className="mx-auto max-w-lg text-sm text-slate-600">
+                          {isGoogleMeet
+                            ? "Google Meet opens cleanly in a dedicated tab for full HD camera & mic support without browser restrictions."
+                            : "Click below to join your live consultation room."}
+                        </p>
+                      </div>
 
-                {/* Bottom Controls Bar */}
-                <div className="flex flex-wrap items-center justify-center gap-3 bg-slate-900/95 px-4 py-4">
-                  <Button
-                    type="button"
-                    variant={micMuted ? "destructive" : "secondary"}
-                    onClick={toggleMic}
-                  >
-                    {micMuted ? (
-                      <MicOff className="h-4 w-4" />
-                    ) : (
-                      <Mic className="h-4 w-4" />
-                    )}
-                    {micMuted ? "Unmute" : "Mute"}
-                  </Button>
-
-                  {isVideo && (
-                    <Button
-                      type="button"
-                      variant={camOff ? "destructive" : "secondary"}
-                      onClick={toggleCam}
-                    >
-                      {camOff ? (
-                        <VideoOff className="h-4 w-4" />
-                      ) : (
-                        <Video className="h-4 w-4" />
+                      {activeMeetUrl && (
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                          <Button size="lg" variant="teal" asChild>
+                            <a
+                              href={activeMeetUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                              {isGoogleMeet
+                                ? "Join Google Meet Now"
+                                : "Join Consultation Call"}
+                            </a>
+                          </Button>
+                          <Button
+                            size="lg"
+                            variant="outline"
+                            onClick={() => {
+                              navigator.clipboard.writeText(appointment.meetingLink || activeMeetUrl);
+                              toast({ title: "Meeting link copied", variant: "success" });
+                            }}
+                          >
+                            <Copy className="h-4 w-4" />
+                            Copy Link
+                          </Button>
+                          {role === "doctor" && (
+                            <Button
+                              size="lg"
+                              variant="secondary"
+                              onClick={() => setShowRxForm(true)}
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              Complete & Write Rx
+                            </Button>
+                          )}
+                        </div>
                       )}
-                      {camOff ? "Camera Off" : "Camera On"}
-                    </Button>
-                  )}
+                    </CardContent>
+                  </Card>
+                )}
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="bg-slate-800 border-slate-700 text-white hover:bg-slate-700"
-                    onClick={() => setShowChat((v) => !v)}
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                    Chat ({messages.length})
-                  </Button>
+                {/* Doctor Option: Create/Paste Google Meet Link using signed-in email */}
+                {role === "doctor" && (
+                  <Card className="border-slate-200">
+                    <CardContent className="p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-heading text-sm font-semibold text-slate-900">
+                            Switch to Your Google Meet Link (Optional)
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Want to host on Google Meet using your account ({userEmail})? Create a meet, paste its link below, and we will email it directly to {appointment.patientName}.
+                          </p>
+                        </div>
+                        <Button size="sm" variant="outline" asChild>
+                          <a
+                            href={`https://meet.google.com/new${userEmail ? `?authuser=${encodeURIComponent(userEmail)}` : ""}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Create on Google Meet
+                          </a>
+                        </Button>
+                      </div>
 
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    onClick={handleEndCall}
-                  >
-                    <PhoneOff className="h-4 w-4" />
-                    End Call
-                  </Button>
-                </div>
-              </Card>
+                      <form
+                        onSubmit={handleSaveCustomMeetLink}
+                        className="flex flex-col sm:flex-row gap-2"
+                      >
+                        <div className="flex-1">
+                          <Label htmlFor="custom-meet-link" className="sr-only">
+                            Meeting URL
+                          </Label>
+                          <Input
+                            id="custom-meet-link"
+                            value={customMeetLink}
+                            onChange={(e) => setCustomMeetLink(e.target.value)}
+                            placeholder="https://meet.google.com/xxx-yyyy-zzz"
+                          />
+                        </div>
+                        <Button type="submit" disabled={savingMeetLink}>
+                          {savingMeetLink ? "Sending..." : "Save & Email Patient"}
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
             )}
           </div>
 
@@ -828,12 +618,12 @@ export default function ConsultationRoomPage() {
                 <Card className="flex h-[420px] flex-col border-slate-200">
                   <div className="border-b border-slate-100 px-5 py-3.5 font-heading text-sm font-semibold text-slate-900 flex items-center gap-2">
                     <MessageSquare className="h-4 w-4 text-sky-600" />
-                    In-Call Chat
+                    Consultation Notes & Chat
                   </div>
                   <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-slate-50/60">
                     {messages.length === 0 ? (
                       <p className="text-center text-xs text-slate-400 pt-10">
-                        No messages yet. Send notes or questions here.
+                        No messages yet. Share notes or questions here.
                       </p>
                     ) : (
                       messages.map((m) => {
@@ -871,7 +661,12 @@ export default function ConsultationRoomPage() {
                       placeholder="Type a message..."
                       aria-label="In-call chat message"
                     />
-                    <Button type="submit" size="icon" aria-label="Send message">
+                    <Button
+                      type="submit"
+                      size="icon"
+                      disabled={sendingChat}
+                      aria-label="Send message"
+                    >
                       <Send className="h-4 w-4" />
                     </Button>
                   </form>

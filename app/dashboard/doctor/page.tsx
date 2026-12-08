@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Clock,
   Copy,
+  ExternalLink,
   FilePlus2,
   LayoutDashboard,
   Phone,
@@ -49,7 +50,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
-import { useSocket } from "@/components/providers/socket-provider";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { PatientHistoryPanel } from "@/components/consultation/patient-history-panel";
 import { PrescriptionForm } from "@/components/consultation/prescription-form";
@@ -67,6 +67,7 @@ interface DoctorAppointment {
   reason: string;
   status: string;
   consultationType: "in-person" | "video" | "audio";
+  meetingLink?: string;
   rejectReason?: string;
   callStatus?: string;
   callDuration?: number;
@@ -125,7 +126,6 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export default function DoctorDashboardPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
   const scheduleHydratedRef = React.useRef(false);
 
@@ -152,6 +152,7 @@ export default function DoctorDashboardPage() {
   // Dialog states
   const [acceptTarget, setAcceptTarget] = React.useState<DoctorAppointment | null>(null);
   const [acceptType, setAcceptType] = React.useState<"in-person" | "video" | "audio">("video");
+  const [acceptMeetLink, setAcceptMeetLink] = React.useState("");
   const [rejectTarget, setRejectTarget] = React.useState<DoctorAppointment | null>(null);
   const [rejectReason, setRejectReason] = React.useState("");
   const [rxTarget, setRxTarget] = React.useState<DoctorAppointment | null>(null);
@@ -180,26 +181,6 @@ export default function DoctorDashboardPage() {
     setPhone(data.profile.phone || "");
   }, [data]);
 
-  // Real-time socket subscriptions -> immediate silent mutate()
-  React.useEffect(() => {
-    if (!socket) return;
-    const onLiveUpdate = () => mutate();
-    socket.on("appointment:created", onLiveUpdate);
-    socket.on("appointment:updated", onLiveUpdate);
-    socket.on("notification:new", onLiveUpdate);
-    socket.on("call:ended", onLiveUpdate);
-    socket.on("call:missed", onLiveUpdate);
-    socket.on("call:declined", onLiveUpdate);
-    return () => {
-      socket.off("appointment:created", onLiveUpdate);
-      socket.off("appointment:updated", onLiveUpdate);
-      socket.off("notification:new", onLiveUpdate);
-      socket.off("call:ended", onLiveUpdate);
-      socket.off("call:missed", onLiveUpdate);
-      socket.off("call:declined", onLiveUpdate);
-    };
-  }, [socket, mutate]);
-
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
     {
@@ -219,6 +200,7 @@ export default function DoctorDashboardPage() {
     payload: {
       status: "confirmed" | "rejected" | "cancelled" | "completed";
       consultationType?: "in-person" | "video" | "audio";
+      meetingLink?: string;
       rejectReason?: string;
       notes?: string;
     }
@@ -238,13 +220,14 @@ export default function DoctorDashboardPage() {
       toast({
         title: json.message,
         description: json.emailSent
-          ? "Google Meet join link emailed to patient."
+          ? "Meeting join link emailed to patient."
           : json.meetLink
-          ? `Meet link ready: ${json.meetLink}`
+          ? `Meeting link ready: ${json.meetLink}`
           : undefined,
         variant: "success",
       });
       setAcceptTarget(null);
+      setAcceptMeetLink("");
       setRejectTarget(null);
       setRejectReason("");
       await mutate();
@@ -271,22 +254,22 @@ export default function DoctorDashboardPage() {
       toast({
         title:
           apt.consultationType === "video"
-            ? "Meet link emailed to patient"
-            : "Audio call link emailed to patient",
+            ? "Video meeting link emailed to patient"
+            : "Audio meeting link emailed to patient",
         description: "Opening consultation room now...",
         variant: "success",
       });
-      router.push(`/consultation/${apt._id}?start=1`);
+      router.push(`/consultation/${apt._id}`);
     } finally {
       setStartingCallId(null);
     }
   }
 
-  async function handleCopyMeetLink(appointmentId: string) {
-    const link = `${window.location.origin}/consultation/${appointmentId}`;
+  async function handleCopyMeetLink(apt: DoctorAppointment) {
+    const link = apt.meetingLink || `${window.location.origin}/consultation/${apt._id}`;
     try {
       await navigator.clipboard.writeText(link);
-      toast({ title: "Meet link copied", description: link, variant: "success" });
+      toast({ title: "Meeting link copied", description: link, variant: "success" });
     } catch {
       toast({ title: "Copy failed", description: link, variant: "error" });
     }
@@ -522,6 +505,7 @@ export default function DoctorDashboardPage() {
                               onClick={() => {
                                 setAcceptTarget(r);
                                 setAcceptType(r.consultationType || "video");
+                                setAcceptMeetLink(r.meetingLink || "");
                               }}
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -561,8 +545,8 @@ export default function DoctorDashboardPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => handleCopyMeetLink(r._id)}
-                              title="Copy consultation join link"
+                              onClick={() => handleCopyMeetLink(r)}
+                              title="Copy meeting join link"
                             >
                               <Copy className="h-3.5 w-3.5" />
                               Copy Link
@@ -774,23 +758,57 @@ export default function DoctorDashboardPage() {
               {acceptTarget?.patientName} · {acceptTarget?.date} ({acceptTarget?.slot})
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2">
-            <Label>Consultation Mode</Label>
-            <Select
-              value={acceptType}
-              onValueChange={(v) =>
-                setAcceptType(v as "in-person" | "video" | "audio")
-              }
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="video">Video Call</SelectItem>
-                <SelectItem value="audio">Audio Call</SelectItem>
-                <SelectItem value="in-person">In-Person Visit</SelectItem>
-              </SelectContent>
-            </Select>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Consultation Mode</Label>
+              <Select
+                value={acceptType}
+                onValueChange={(v) =>
+                  setAcceptType(v as "in-person" | "video" | "audio")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="video">Video Call</SelectItem>
+                  <SelectItem value="audio">Audio Call</SelectItem>
+                  <SelectItem value="in-person">In-Person Visit</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {acceptType !== "in-person" && (
+              <div className="space-y-2 rounded-xl border border-sky-100 bg-sky-50/50 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="accept-meet-link">
+                    Meeting Link (Optional)
+                  </Label>
+                  <a
+                    href={`https://meet.google.com/new${
+                      data?.profile.email
+                        ? `?authuser=${encodeURIComponent(data.profile.email)}`
+                        : ""
+                    }`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Create on Google Meet
+                  </a>
+                </div>
+                <Input
+                  id="accept-meet-link"
+                  value={acceptMeetLink}
+                  onChange={(e) => setAcceptMeetLink(e.target.value)}
+                  placeholder="Leave blank for instant MiroTalk room, or paste Google Meet URL"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Leave empty to auto-create a private instant video/audio room with zero login, or paste a Google Meet link from your account.
+                </p>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAcceptTarget(null)}>
@@ -804,6 +822,10 @@ export default function DoctorDashboardPage() {
                 updateAppointmentStatus(acceptTarget._id, {
                   status: "confirmed",
                   consultationType: acceptType,
+                  meetingLink:
+                    acceptType !== "in-person" && acceptMeetLink.trim()
+                      ? acceptMeetLink.trim()
+                      : undefined,
                 })
               }
             >

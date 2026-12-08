@@ -153,9 +153,11 @@ export async function sendConsultationInviteEmail(params: {
   slot: string;
   consultationType: "video" | "audio" | "in-person";
   appointmentId: string;
+  meetingLink?: string;
 }) {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  const meetUrl = `${baseUrl}/consultation/${params.appointmentId}`;
+  const portalUrl = `${baseUrl}/consultation/${params.appointmentId}`;
+  const directJoinUrl = (params.meetingLink || "").trim() || portalUrl;
   const modeLabel =
     params.consultationType === "video"
       ? "Video Call"
@@ -165,6 +167,7 @@ export async function sendConsultationInviteEmail(params: {
 
   const isTele =
     params.consultationType === "video" || params.consultationType === "audio";
+  const isGoogleMeet = directJoinUrl.toLowerCase().includes("meet.google.com");
 
   return sendEmail({
     to: params.to,
@@ -175,7 +178,8 @@ export async function sendConsultationInviteEmail(params: {
       `Your ${modeLabel} appointment with ${params.doctorName} (${params.specialization}) at ${params.hospitalName} is confirmed.`,
       `Date: ${params.date}`,
       `Time Slot: ${params.slot}`,
-      isTele ? `\nJoin Consultation Link: ${meetUrl}` : "",
+      isTele ? `\nDirect ${isGoogleMeet ? "Google Meet" : "Meeting"} Join Link: ${directJoinUrl}` : "",
+      isTele && directJoinUrl !== portalUrl ? `Swasthya Kavach Consultation Room (Prescription & Chat): ${portalUrl}` : "",
       "",
       "You and your doctor can join directly using this link.",
     ]
@@ -184,8 +188,8 @@ export async function sendConsultationInviteEmail(params: {
     html: `
       <div style="font-family: Inter, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff;">
         <div style="display:inline-block; padding: 6px 12px; border-radius: 999px; background: #f0f9ff; color: #0369a1; font-weight: 600; font-size: 12px;">Swasthya Kavach · ${modeLabel}</div>
-        <h2 style="color: #0f172a; margin: 16px 0 8px;">Your Consultation is Ready</h2>
-        <p style="color: #475569; font-size: 14px; line-height: 1.6;">Hello <strong>${params.patientName}</strong>, your appointment with <strong>${params.doctorName}</strong> (${params.specialization}) has been confirmed.</p>
+        <h2 style="color: #0f172a; margin: 16px 0 8px;">Your Consultation Invite is Ready</h2>
+        <p style="color: #475569; font-size: 14px; line-height: 1.6;">Hello <strong>${params.patientName}</strong>, your appointment with <strong>${params.doctorName}</strong> (${params.specialization}) is confirmed.</p>
         <div style="margin: 20px 0; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; font-size: 14px; color: #0f172a;">
           <p style="margin: 4px 0;"><strong>Hospital:</strong> ${params.hospitalName}</p>
           <p style="margin: 4px 0;"><strong>Date & Slot:</strong> ${params.date} · ${params.slot}</p>
@@ -193,8 +197,15 @@ export async function sendConsultationInviteEmail(params: {
         </div>
         ${
           isTele
-            ? `<a href="${meetUrl}" style="display:inline-block; padding: 12px 22px; background: linear-gradient(90deg, #0ea5e9, #0d9488); color: #ffffff; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px;">Join ${modeLabel} Now</a>
-               <p style="color: #64748b; font-size: 12px; margin-top: 14px;">Or open this link directly in your browser:<br/><a href="${meetUrl}" style="color: #0284c7;">${meetUrl}</a></p>`
+            ? `<div style="display:flex; gap:10px; flex-wrap:wrap;">
+                 <a href="${directJoinUrl}" style="display:inline-block; padding: 12px 22px; background: linear-gradient(90deg, #0ea5e9, #0d9488); color: #ffffff; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px;">Join ${isGoogleMeet ? "Google Meet" : modeLabel} Now</a>
+                 ${
+                   directJoinUrl !== portalUrl
+                     ? `<a href="${portalUrl}" style="display:inline-block; padding: 12px 18px; background: #f1f5f9; color: #0f172a; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px;">Open Patient Room & Rx</a>`
+                     : ""
+                 }
+               </div>
+               <p style="color: #64748b; font-size: 12px; margin-top: 14px;">Direct meeting link:<br/><a href="${directJoinUrl}" style="color: #0284c7;">${directJoinUrl}</a></p>`
             : `<p style="color: #475569; font-size: 13px;">Please arrive 15 minutes prior to your scheduled slot at ${params.hospitalName}.</p>`
         }
       </div>

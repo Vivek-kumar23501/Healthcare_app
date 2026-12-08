@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { Doctor } from "@/models/Doctor";
@@ -6,14 +7,36 @@ import { Appointment } from "@/models/Appointment";
 import { User } from "@/models/User";
 import { Hospital } from "@/models/Hospital";
 import { sendConsultationInviteEmail } from "@/lib/mailer";
-import { createAndEmitNotification, emitToRoom } from "@/lib/socket";
+import { createAndEmitNotification } from "@/lib/socket";
+import { generateInstantMeetingLink } from "@/lib/meeting";
+
+const inviteSchema = z
+  .object({
+    meetingLink: z.string().trim().max(500).optional(),
+  })
+  .optional();
 
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: { appointmentId: string } }
 ) {
   const auth = await requireRole(["doctor"]);
   if (auth.errorResponse) return auth.errorResponse;
+
+  let parsedBody: { meetingLink?: string } | undefined;
+  try {
+    const raw = await req.text();
+    if (raw.trim()) {
+      const json = JSON.parse(raw);
+      const parsed = inviteSchema.safeParse(json);
+      if (!parsed.success) {
+        return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
+      }
+      parsedBody = parsed.data;
+    }
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
 
   await connectDB();
   const doctor = await Doctor.findOne({ userId: auth.user._id }).lean();
@@ -39,6 +62,22 @@ export async function POST(
     );
   }
 
+  if (parsedBody?.meetingLink) {
+    if (!/^https?:\/\/.+/i.test(parsedBody.meetingLink)) {
+      return NextResponse.json(
+        { error: "Meeting link must start with https:// or http://" },
+        { status: 400 }
+      );
+    }
+    apt.meetingLink = parsedBody.meetingLink;
+  } else if (!apt.meetingLink) {
+    apt.meetingLink = generateInstantMeetingLink(
+      String(apt._id),
+      apt.consultationType
+    );
+  }
+  await apt.save();
+
   const [patient, hospital] = await Promise.all([
     User.findById(apt.userId).select("name email").lean(),
     Hospital.findById(apt.hospitalId).select("name").lean(),
@@ -58,35 +97,28 @@ export async function POST(
       slot: apt.slot,
       consultationType: apt.consultationType,
       appointmentId: String(apt._id),
+      meetingLink: apt.meetingLink,
     });
     emailSent = mailRes.sent;
     devPreview = mailRes.previewMode;
   }
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  const meetLink = `${baseUrl}/consultation/${String(apt._id)}`;
-
-  emitToRoom(`user:${String(apt.userId)}`, "call:incoming", {
-    appointmentId: String(apt._id),
-    doctorName: auth.user.name,
-    specialization: doctor.specialization,
-    consultationType: apt.consultationType,
-    date: apt.date,
-    slot: apt.slot,
-    meetLink,
-  });
+  const portalLink = `${baseUrl}/consultation/${String(apt._id)}`;
 
   await createAndEmitNotification({
     userId: String(apt.userId),
     type: "call_incoming",
     title: `${auth.user.name} is ready for your ${apt.consultationType} call`,
-    message: `Join directly using your consultation link for ${apt.date} (${apt.slot}).`,
+    message: `Join your consultation room for ${apt.date} (${apt.slot}). Meeting invite emailed to you.`,
     link: `/consultation/${String(apt._id)}`,
   });
 
   return NextResponse.json({
-    message: "Consultation invite emailed and sent live to patient.",
-    meetLink,
+    message: "Meeting invite emailed to patient.",
+    meetingLink: apt.meetingLink,
+    meetLink: apt.meetingLink || portalLink,
+    portalLink,
     emailSent,
     devPreview,
   });

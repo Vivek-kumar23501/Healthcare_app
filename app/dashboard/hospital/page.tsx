@@ -34,7 +34,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { useSocket } from "@/components/providers/socket-provider";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { cn, formatCurrency } from "@/lib/utils";
 
@@ -99,7 +98,6 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function HospitalDashboardPage() {
   const { toast } = useToast();
-  const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
   const profileHydratedRef = React.useRef(false);
   const { data, loading, mutate } = useLiveQuery<HospitalOverview>(
@@ -168,17 +166,6 @@ export default function HospitalDashboardPage() {
     setHType(data.hospital.type);
     setHDepts(data.hospital.departments.join(", "));
   }, [data]);
-
-  React.useEffect(() => {
-    if (!socket) return;
-    const onLive = () => mutate();
-    socket.on("appointment:created", onLive);
-    socket.on("appointment:updated", onLive);
-    return () => {
-      socket.off("appointment:created", onLive);
-      socket.off("appointment:updated", onLive);
-    };
-  }, [socket, mutate]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },

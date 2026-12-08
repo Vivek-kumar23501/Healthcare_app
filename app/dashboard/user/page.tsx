@@ -59,7 +59,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
-import { useSocket } from "@/components/providers/socket-provider";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { PrescriptionViewer } from "@/components/consultation/prescription-viewer";
 import type { SavedPrescription } from "@/components/consultation/prescription-form";
@@ -73,6 +72,7 @@ interface UserAppointment {
   reason: string;
   status: string;
   consultationType: "in-person" | "video" | "audio";
+  meetingLink?: string;
   rejectReason?: string;
   callStatus?: string;
   callDuration?: number;
@@ -163,7 +163,6 @@ const PLACEHOLDER_MODULES: Record<string, { title: string; desc: string }> = {
 
 export default function UserDashboardPage() {
   const { toast } = useToast();
-  const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
   const [data, setData] = React.useState<UserOverviewData | null>(null);
   const [doctors, setDoctors] = React.useState<PublicDoctor[]>([]);
@@ -247,21 +246,6 @@ export default function UserDashboardPage() {
     const tab = params.get("tab");
     if (tab) setActiveTab(tab);
   }, []);
-
-  React.useEffect(() => {
-    if (!socket) return;
-    const onUpdate = () => mutate();
-    socket.on("appointment:updated", onUpdate);
-    socket.on("notification:new", onUpdate);
-    socket.on("call:ended", onUpdate);
-    socket.on("call:missed", onUpdate);
-    return () => {
-      socket.off("appointment:updated", onUpdate);
-      socket.off("notification:new", onUpdate);
-      socket.off("call:ended", onUpdate);
-      socket.off("call:missed", onUpdate);
-    };
-  }, [socket, mutate]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -696,10 +680,13 @@ export default function UserDashboardPage() {
                               size="sm"
                               variant="outline"
                               onClick={() => {
-                                const url = `${window.location.origin}/consultation/${r._id}`;
+                                const url =
+                                  r.meetingLink ||
+                                  `${window.location.origin}/consultation/${r._id}`;
                                 navigator.clipboard.writeText(url);
                                 toast({
-                                  title: "Meet link copied",
+                                  title: "Meeting link copied",
+                                  description: url,
                                   variant: "success",
                                 });
                               }}

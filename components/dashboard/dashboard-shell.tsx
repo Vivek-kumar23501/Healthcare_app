@@ -10,9 +10,8 @@ import {
   ChevronRight,
   LogOut,
   Menu,
+  RefreshCw,
   Settings,
-  Wifi,
-  WifiOff,
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
@@ -67,7 +66,6 @@ export function DashboardShell({
   const router = useRouter();
   const { toast } = useToast();
   const {
-    connected,
     notifications,
     unreadCount,
     markAsRead,
@@ -141,20 +139,11 @@ export function DashboardShell({
           <div className="px-4 pt-4 pb-2 flex items-center justify-between">
             <Badge variant="teal">{ROLE_LABEL[role]}</Badge>
             <span
-              title={connected ? "Live updates connected" : "Connecting..."}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                connected
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "bg-slate-100 text-slate-500"
-              )}
+              title="Auto-sync active every 5 seconds"
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
             >
-              {connected ? (
-                <Wifi className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <WifiOff className="h-3 w-3" aria-hidden="true" />
-              )}
-              {connected ? "Live" : "Offline"}
+              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+              Auto-Sync 5s
             </span>
           </div>
         )}

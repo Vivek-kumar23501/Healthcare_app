@@ -7,12 +7,14 @@ import { Appointment } from "@/models/Appointment";
 import { User } from "@/models/User";
 import { Hospital } from "@/models/Hospital";
 import { sanitizeText } from "@/lib/utils";
-import { createAndEmitNotification, emitToRoom } from "@/lib/socket";
+import { createAndEmitNotification } from "@/lib/socket";
 import { sendConsultationInviteEmail } from "@/lib/mailer";
+import { generateInstantMeetingLink } from "@/lib/meeting";
 
 const statusSchema = z.object({
   status: z.enum(["confirmed", "rejected", "cancelled", "completed"]),
   consultationType: z.enum(["in-person", "video", "audio"]).optional(),
+  meetingLink: z.string().trim().max(500).optional(),
   rejectReason: z.string().trim().max(400).optional(),
   notes: z.string().trim().max(500).optional(),
 });
@@ -61,6 +63,25 @@ export async function PATCH(
   if (parsed.data.consultationType) {
     apt.consultationType = parsed.data.consultationType;
   }
+  if (parsed.data.meetingLink) {
+    if (!/^https?:\/\/.+/i.test(parsed.data.meetingLink)) {
+      return NextResponse.json(
+        { error: "Meeting link must start with https:// or http://" },
+        { status: 400 }
+      );
+    }
+    apt.meetingLink = parsed.data.meetingLink;
+  }
+  if (
+    apt.status === "confirmed" &&
+    (apt.consultationType === "video" || apt.consultationType === "audio") &&
+    !apt.meetingLink
+  ) {
+    apt.meetingLink = generateInstantMeetingLink(
+      String(apt._id),
+      apt.consultationType
+    );
+  }
   if (parsed.data.rejectReason) {
     apt.rejectReason = sanitizeText(parsed.data.rejectReason);
   }
@@ -68,18 +89,6 @@ export async function PATCH(
     apt.notes = sanitizeText(parsed.data.notes);
   }
   await apt.save();
-
-  const eventPayload = {
-    appointmentId: String(apt._id),
-    status: apt.status,
-    consultationType: apt.consultationType,
-    rejectReason: apt.rejectReason || "",
-  };
-
-  emitToRoom(`user:${String(apt.userId)}`, "appointment:updated", eventPayload);
-  emitToRoom(`doctor:${String(doctor._id)}`, "appointment:updated", eventPayload);
-  emitToRoom(`user:${String(auth.user._id)}`, "appointment:updated", eventPayload);
-  emitToRoom(`hospital:${String(apt.hospitalId)}`, "appointment:updated", eventPayload);
 
   let emailSent = false;
   let devPreview = false;
@@ -101,6 +110,7 @@ export async function PATCH(
           slot: apt.slot,
           consultationType: apt.consultationType,
           appointmentId: String(apt._id),
+          meetingLink: apt.meetingLink,
         });
         emailSent = mailRes.sent;
         devPreview = mailRes.previewMode;
@@ -152,9 +162,11 @@ export async function PATCH(
   return NextResponse.json({
     message:
       apt.status === "confirmed" && isTele
-        ? "Appointment confirmed & consultation link emailed to patient."
+        ? "Appointment confirmed & meeting invite emailed to patient."
         : `Appointment marked as ${apt.status}.`,
-    meetLink: isTele ? `${baseUrl}/consultation/${String(apt._id)}` : undefined,
+    meetLink: isTele ? apt.meetingLink || `${baseUrl}/consultation/${String(apt._id)}` : undefined,
+    meetingLink: isTele ? apt.meetingLink : undefined,
+    portalLink: isTele ? `${baseUrl}/consultation/${String(apt._id)}` : undefined,
     emailSent,
     devPreview,
   });
