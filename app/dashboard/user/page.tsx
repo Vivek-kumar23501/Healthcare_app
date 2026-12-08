@@ -72,7 +72,6 @@ interface UserAppointment {
   reason: string;
   status: string;
   consultationType: "in-person" | "video" | "audio";
-  meetingLink?: string;
   rejectReason?: string;
   callStatus?: string;
   callDuration?: number;
@@ -680,12 +679,10 @@ export default function UserDashboardPage() {
                               size="sm"
                               variant="outline"
                               onClick={() => {
-                                const url =
-                                  r.meetingLink ||
-                                  `${window.location.origin}/consultation/${r._id}`;
+                                const url = `${window.location.origin}/consultation/${r._id}`;
                                 navigator.clipboard.writeText(url);
                                 toast({
-                                  title: "Meeting link copied",
+                                  title: "Call link copied",
                                   description: url,
                                   variant: "success",
                                 });

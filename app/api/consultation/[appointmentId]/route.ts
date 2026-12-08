@@ -5,11 +5,7 @@ import { Appointment } from "@/models/Appointment";
 import { Doctor } from "@/models/Doctor";
 import { ChatMessage } from "@/models/ChatMessage";
 import { Prescription } from "@/models/Prescription";
-import {
-  buildParticipantJoinUrl,
-  generateInstantMeetingLink,
-  isEmbeddableMeetingUrl,
-} from "@/lib/meeting";
+import { getIceServersConfig } from "@/lib/call-window";
 import "@/models/User";
 import "@/models/Hospital";
 
@@ -30,7 +26,8 @@ export async function GET(
   await connectDB();
   const apt = await Appointment.findById(appointmentId)
     .populate("userId", "name email phone")
-    .populate("hospitalId", "name city");
+    .populate("hospitalId", "name city")
+    .lean();
 
   if (!apt) {
     return NextResponse.json({ error: "Appointment not found." }, { status: 404 });
@@ -69,41 +66,20 @@ export async function GET(
     );
   }
 
-  const isTele =
-    apt.consultationType === "video" || apt.consultationType === "audio";
-  if (
-    apt.status === "confirmed" &&
-    isTele &&
-    (!apt.meetingLink || apt.meetingLink.includes("mirotalk"))
-  ) {
-    apt.meetingLink = generateInstantMeetingLink(
-      String(apt._id),
-      apt.consultationType
-    );
-    await apt.save();
-  }
-
   const [messages, prescription] = await Promise.all([
     ChatMessage.find({ appointmentId: apt._id }).sort({ createdAt: 1 }).lean(),
     Prescription.findOne({ appointmentId: apt._id }).lean(),
   ]);
 
   const hosp = apt.hospitalId as unknown as { name?: string; city?: string } | null;
-  const rawMeetingLink = apt.meetingLink || "";
-  const participantJoinUrl = buildParticipantJoinUrl(
-    rawMeetingLink,
-    auth.user.name
-  );
 
   return NextResponse.json({
     role: auth.user.role,
-    userEmail: auth.user.email,
-    userName: auth.user.name,
+    iceServers: getIceServersConfig(),
     appointment: {
       _id: String(apt._id),
       patientId: patientUserId,
       patientName: patientObj?.name || "Patient",
-      patientEmail: patientObj?.email || "",
       doctorId: String(doctor._id),
       doctorName: docUserObj?.name || "Doctor",
       specialization: doctor.specialization,
@@ -113,9 +89,6 @@ export async function GET(
       reason: apt.reason,
       status: apt.status,
       consultationType: apt.consultationType,
-      meetingLink: rawMeetingLink,
-      participantJoinUrl,
-      isEmbeddable: isEmbeddableMeetingUrl(rawMeetingLink),
       callStatus: apt.callStatus,
       callStartedAt: apt.callStartedAt,
       callEndedAt: apt.callEndedAt,

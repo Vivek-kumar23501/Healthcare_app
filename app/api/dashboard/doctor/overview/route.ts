@@ -89,7 +89,6 @@ export async function GET() {
       reason: apt.reason,
       status: apt.status,
       consultationType: apt.consultationType || "in-person",
-      meetingLink: apt.meetingLink || "",
       rejectReason: apt.rejectReason || "",
       callStatus: apt.callStatus || "idle",
       callStartedAt: apt.callStartedAt || null,

@@ -9,12 +9,10 @@ import { Hospital } from "@/models/Hospital";
 import { sanitizeText } from "@/lib/utils";
 import { createAndEmitNotification } from "@/lib/socket";
 import { sendConsultationInviteEmail } from "@/lib/mailer";
-import { generateInstantMeetingLink } from "@/lib/meeting";
 
 const statusSchema = z.object({
   status: z.enum(["confirmed", "rejected", "cancelled", "completed"]),
   consultationType: z.enum(["in-person", "video", "audio"]).optional(),
-  meetingLink: z.string().trim().max(500).optional(),
   rejectReason: z.string().trim().max(400).optional(),
   notes: z.string().trim().max(500).optional(),
 });
@@ -63,25 +61,6 @@ export async function PATCH(
   if (parsed.data.consultationType) {
     apt.consultationType = parsed.data.consultationType;
   }
-  if (parsed.data.meetingLink) {
-    if (!/^https?:\/\/.+/i.test(parsed.data.meetingLink)) {
-      return NextResponse.json(
-        { error: "Meeting link must start with https:// or http://" },
-        { status: 400 }
-      );
-    }
-    apt.meetingLink = parsed.data.meetingLink;
-  }
-  if (
-    apt.status === "confirmed" &&
-    (apt.consultationType === "video" || apt.consultationType === "audio") &&
-    !apt.meetingLink
-  ) {
-    apt.meetingLink = generateInstantMeetingLink(
-      String(apt._id),
-      apt.consultationType
-    );
-  }
   if (parsed.data.rejectReason) {
     apt.rejectReason = sanitizeText(parsed.data.rejectReason);
   }
@@ -110,7 +89,6 @@ export async function PATCH(
           slot: apt.slot,
           consultationType: apt.consultationType,
           appointmentId: String(apt._id),
-          meetingLink: apt.meetingLink,
         });
         emailSent = mailRes.sent;
         devPreview = mailRes.previewMode;
@@ -139,7 +117,7 @@ export async function PATCH(
 
   const msg =
     apt.status === "confirmed"
-      ? `${auth.user.name} confirmed your ${apt.consultationType} appointment on ${apt.date} at ${apt.slot}.${isTele ? " Join link emailed to you!" : ""}`
+      ? `${auth.user.name} confirmed your ${apt.consultationType} appointment on ${apt.date} at ${apt.slot}.${isTele ? " Join directly from My Appointments!" : ""}`
       : apt.status === "rejected"
         ? `${auth.user.name} declined your appointment (${apt.date} ${apt.slot}). Reason: ${apt.rejectReason}`
         : apt.status === "completed"
@@ -162,11 +140,9 @@ export async function PATCH(
   return NextResponse.json({
     message:
       apt.status === "confirmed" && isTele
-        ? "Appointment confirmed & meeting invite emailed to patient."
+        ? "Appointment confirmed & video/audio room ready."
         : `Appointment marked as ${apt.status}.`,
-    meetLink: isTele ? apt.meetingLink || `${baseUrl}/consultation/${String(apt._id)}` : undefined,
-    meetingLink: isTele ? apt.meetingLink : undefined,
-    portalLink: isTele ? `${baseUrl}/consultation/${String(apt._id)}` : undefined,
+    meetLink: isTele ? `${baseUrl}/consultation/${String(apt._id)}` : undefined,
     emailSent,
     devPreview,
   });
