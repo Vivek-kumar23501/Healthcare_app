@@ -19,20 +19,44 @@ const poppins = Poppins({
   display: "swap",
 });
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_APP_URL || "https://smartcare-flax-one.vercel.app";
+
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-  ),
+  metadataBase: new URL(siteUrl),
   title: {
     default: "Swasthya Kavach | Intelligent Healthcare System",
     template: "%s | Swasthya Kavach",
   },
   description:
     "Swasthya Kavach connects patients, doctors, hospitals, and health administrators in one intelligent, secure medical platform.",
+  keywords: [
+    "Swasthya Kavach",
+    "Intelligent Healthcare System",
+    "SmartCare",
+    "Online Doctor Appointment",
+    "Verified Hospitals",
+    "Teleconsultation",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? {
+        verification: {
+          google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION,
+        },
+      }
+    : {}),
   openGraph: {
     title: "Swasthya Kavach | Intelligent Healthcare System",
     description:
       "One intelligent, secure platform for patients, doctors, hospitals, and health administrators.",
+    url: "/",
     siteName: "Swasthya Kavach",
     type: "website",
   },
