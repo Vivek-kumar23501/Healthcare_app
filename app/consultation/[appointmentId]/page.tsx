@@ -78,6 +78,7 @@ export default function ConsultationRoomPage() {
   const searchParams = useSearchParams();
   const appointmentId = params.appointmentId;
   const shouldAutoStart = searchParams.get("start") === "1";
+  const shouldAutoAccept = searchParams.get("incoming") === "1";
 
   const { socket, connected } = useSocket();
   const { toast } = useToast();
@@ -91,6 +92,8 @@ export default function ConsultationRoomPage() {
   const [micMuted, setMicMuted] = React.useState(false);
   const [camOff, setCamOff] = React.useState(false);
   const [elapsedSec, setElapsedSec] = React.useState(0);
+  const elapsedSecRef = React.useRef(0);
+  elapsedSecRef.current = elapsedSec;
 
   const [messages, setMessages] = React.useState<ChatMsg[]>([]);
   const [chatInput, setChatInput] = React.useState("");
@@ -111,6 +114,8 @@ export default function ConsultationRoomPage() {
   const localStreamRef = React.useRef<MediaStream | null>(null);
   const pendingCandidatesRef = React.useRef<RTCIceCandidateInit[]>([]);
   const chatEndRef = React.useRef<HTMLDivElement | null>(null);
+  const startedRef = React.useRef(false);
+  const acceptedRef = React.useRef(false);
 
   // Load consultation metadata
   React.useEffect(() => {
@@ -276,15 +281,21 @@ export default function ConsultationRoomPage() {
     if (!socket || !data || !connected) return;
     const isVideo = data.appointment.consultationType === "video";
 
-    ensureLocalMedia(isVideo);
-    socket.emit("call:join", { appointmentId });
+    ensureLocalMedia(isVideo).then(() => {
+      socket.emit("call:join", { appointmentId });
 
-    if (data.role === "doctor" && shouldAutoStart) {
-      setConnState("ringing");
-      socket.emit("call:start", { appointmentId });
-    } else {
-      setConnState("connecting");
-    }
+      if (data.role === "doctor" && shouldAutoStart && !startedRef.current) {
+        startedRef.current = true;
+        setConnState("ringing");
+        socket.emit("call:start", { appointmentId });
+      } else if (data.role === "user" && shouldAutoAccept && !acceptedRef.current) {
+        acceptedRef.current = true;
+        setConnState("connecting");
+        socket.emit("call:accept", { appointmentId });
+      } else {
+        setConnState("connecting");
+      }
+    });
 
     const onPeerJoined = () => {
       if (data.role === "doctor") {
@@ -293,8 +304,8 @@ export default function ConsultationRoomPage() {
     };
 
     const onAccepted = () => {
-      toast({ title: "Patient joined the call", variant: "success" });
       if (data.role === "doctor") {
+        toast({ title: "Patient joined the call", variant: "success" });
         initiateOffer();
       }
     };
@@ -354,7 +365,7 @@ export default function ConsultationRoomPage() {
       stopMediaAndPeer();
       setConnState("ended");
       setCallEndedSummary({
-        duration: payload.duration ?? elapsedSec,
+        duration: payload.duration ?? elapsedSecRef.current,
         status: payload.callStatus || "completed",
       });
     };
@@ -414,9 +425,9 @@ export default function ConsultationRoomPage() {
     connected,
     createPeerConnection,
     data,
-    elapsedSec,
     ensureLocalMedia,
     initiateOffer,
+    shouldAutoAccept,
     shouldAutoStart,
     socket,
     stopMediaAndPeer,

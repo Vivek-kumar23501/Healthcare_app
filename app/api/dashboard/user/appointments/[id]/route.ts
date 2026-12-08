@@ -55,6 +55,9 @@ export async function PATCH(
       consultationType: apt.consultationType,
     };
     emitToRoom(`doctor:${String(apt.doctorId)}`, "appointment:updated", payload);
+    if (doctor?.userId) {
+      emitToRoom(`user:${String(doctor.userId)}`, "appointment:updated", payload);
+    }
     emitToRoom(
       `hospital:${String(apt.hospitalId)}`,
       "appointment:updated",
@@ -81,6 +84,9 @@ export async function PATCH(
     status: apt.status,
   };
   emitToRoom(`doctor:${String(apt.doctorId)}`, "appointment:updated", payload);
+  if (doctor?.userId) {
+    emitToRoom(`user:${String(doctor.userId)}`, "appointment:updated", payload);
+  }
   emitToRoom(`hospital:${String(apt.hospitalId)}`, "appointment:updated", payload);
 
   if (doctor?.userId) {

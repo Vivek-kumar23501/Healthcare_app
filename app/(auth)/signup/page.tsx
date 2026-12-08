@@ -97,6 +97,7 @@ export default function SignupPage() {
         description: "Your patient account is verified and ready.",
         variant: "success",
       });
+      window.dispatchEvent(new Event("swasthya:login"));
       router.push(data.redirectTo || "/dashboard/user");
       router.refresh();
     } catch {

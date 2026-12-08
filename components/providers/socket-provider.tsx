@@ -99,6 +99,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
   const ringCleanupRef = React.useRef<(() => void) | null>(null);
   const socketRef = React.useRef<Socket | null>(null);
+  const pathnameRef = React.useRef(pathname);
+  pathnameRef.current = pathname;
 
   const stopRingtone = React.useCallback(() => {
     if (ringCleanupRef.current) {
@@ -175,9 +177,19 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     });
 
     s.on("call:incoming", (payload: IncomingCallPayload) => {
-      setIncomingCall(payload);
-      stopRingtone();
-      ringCleanupRef.current = startRingtone();
+      const targetUrl = `/consultation/${payload.appointmentId}?incoming=1`;
+      toast({
+        title: `${payload.doctorName} started ${payload.consultationType} call`,
+        description: "Opening consultation room automatically...",
+        variant: "default",
+      });
+      if (!pathnameRef.current.startsWith(`/consultation/${payload.appointmentId}`)) {
+        router.push(targetUrl);
+      } else {
+        setIncomingCall(payload);
+        stopRingtone();
+        ringCleanupRef.current = startRingtone();
+      }
     });
 
     s.on("call:missed", () => {
@@ -192,7 +204,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     socketRef.current = s;
     setSocket(s);
-  }, [refreshNotifications, stopRingtone, toast]);
+  }, [refreshNotifications, router, stopRingtone, toast]);
 
   React.useEffect(() => {
     if (
@@ -204,6 +216,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   }, [pathname, connectIfAuthenticated]);
 
   React.useEffect(() => {
+    const onLogin = () => {
+      connectIfAuthenticated();
+    };
     const onLogout = () => {
       stopRingtone();
       setIncomingCall(null);
@@ -216,8 +231,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         setConnected(false);
       }
     };
+    window.addEventListener("swasthya:login", onLogin);
     window.addEventListener("swasthya:logout", onLogout);
     return () => {
+      window.removeEventListener("swasthya:login", onLogin);
       window.removeEventListener("swasthya:logout", onLogout);
       stopRingtone();
       if (socketRef.current) {
@@ -225,7 +242,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         socketRef.current = null;
       }
     };
-  }, [stopRingtone]);
+  }, [connectIfAuthenticated, stopRingtone]);
 
   function handleAcceptCall() {
     if (!incomingCall) return;

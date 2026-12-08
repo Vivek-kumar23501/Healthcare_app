@@ -206,8 +206,8 @@ export default function UserDashboardPage() {
   const [cancelId, setCancelId] = React.useState<string | null>(null);
   const [cancelling, setCancelling] = React.useState(false);
 
-  const loadData = React.useCallback(async () => {
-    setLoading(true);
+  const loadData = React.useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [ovRes, docRes] = await Promise.all([
         fetch("/api/dashboard/user/overview", { cache: "no-store" }),
@@ -216,43 +216,61 @@ export default function UserDashboardPage() {
       if (ovRes.ok) {
         const ov: UserOverviewData = await ovRes.json();
         setData(ov);
-        setProfileName(ov.profile.name);
-        setProfilePhone(ov.profile.phone);
-        setProfileGender(ov.profile.gender || "Male");
-        setProfileDob(ov.profile.dob || "");
-        setBloodGroup(ov.profile.bloodGroup || "");
-        setAllergies(ov.profile.allergies || "");
-        setChronicConditions(ov.profile.chronicConditions || "");
+        if (!silent) {
+          setProfileName(ov.profile.name);
+          setProfilePhone(ov.profile.phone);
+          setProfileGender(ov.profile.gender || "Male");
+          setProfileDob(ov.profile.dob || "");
+          setBloodGroup(ov.profile.bloodGroup || "");
+          setAllergies(ov.profile.allergies || "");
+          setChronicConditions(ov.profile.chronicConditions || "");
+        }
       }
       if (docRes.ok) {
         const dj = await docRes.json();
         setDoctors(dj.doctors || []);
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    loadData();
+    loadData(false);
     const params = new URLSearchParams(window.location.search);
     const tab = params.get("tab");
     if (tab) setActiveTab(tab);
   }, [loadData]);
 
-  // Real-time appointment updates over Socket.IO
+  // Real-time appointment updates over Socket.IO + focus/visibility auto-sync
   React.useEffect(() => {
-    if (!socket) return;
-    const onUpdate = () => {
-      loadData();
+    const onSilentSync = () => {
+      if (document.visibilityState === "visible") {
+        loadData(true);
+      }
     };
-    socket.on("appointment:updated", onUpdate);
-    socket.on("call:ended", onUpdate);
-    socket.on("call:missed", onUpdate);
+    window.addEventListener("focus", onSilentSync);
+    const timer = setInterval(onSilentSync, 5000);
+
+    if (socket) {
+      const onUpdate = () => loadData(true);
+      socket.on("appointment:updated", onUpdate);
+      socket.on("notification:new", onUpdate);
+      socket.on("call:ended", onUpdate);
+      socket.on("call:missed", onUpdate);
+      return () => {
+        window.removeEventListener("focus", onSilentSync);
+        clearInterval(timer);
+        socket.off("appointment:updated", onUpdate);
+        socket.off("notification:new", onUpdate);
+        socket.off("call:ended", onUpdate);
+        socket.off("call:missed", onUpdate);
+      };
+    }
+
     return () => {
-      socket.off("appointment:updated", onUpdate);
-      socket.off("call:ended", onUpdate);
-      socket.off("call:missed", onUpdate);
+      window.removeEventListener("focus", onSilentSync);
+      clearInterval(timer);
     };
   }, [socket, loadData]);
 

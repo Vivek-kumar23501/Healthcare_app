@@ -146,8 +146,8 @@ export default function HospitalDashboardPage() {
   const [hDepts, setHDepts] = React.useState("");
   const [savingProfile, setSavingProfile] = React.useState(false);
 
-  const loadData = React.useCallback(async () => {
-    setLoading(true);
+  const loadData = React.useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch("/api/dashboard/hospital/overview", {
         cache: "no-store",
@@ -155,34 +155,50 @@ export default function HospitalDashboardPage() {
       if (res.ok) {
         const json: HospitalOverview = await res.json();
         setData(json);
-        setHName(json.hospital.name);
-        setHPhone(json.hospital.phone);
-        setHAddress(json.hospital.address);
-        setHCity(json.hospital.city);
-        setHState(json.hospital.state);
-        setHPin(json.hospital.pincode);
-        setHType(json.hospital.type);
-        setHDepts(json.hospital.departments.join(", "));
+        if (!silent) {
+          setHName(json.hospital.name);
+          setHPhone(json.hospital.phone);
+          setHAddress(json.hospital.address);
+          setHCity(json.hospital.city);
+          setHState(json.hospital.state);
+          setHPin(json.hospital.pincode);
+          setHType(json.hospital.type);
+          setHDepts(json.hospital.departments.join(", "));
+        }
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    loadData();
+    loadData(false);
   }, [loadData]);
 
   React.useEffect(() => {
-    if (!socket) return;
-    const onLive = () => {
-      loadData();
+    const onSilentSync = () => {
+      if (document.visibilityState === "visible") {
+        loadData(true);
+      }
     };
-    socket.on("appointment:created", onLive);
-    socket.on("appointment:updated", onLive);
+    window.addEventListener("focus", onSilentSync);
+    const timer = setInterval(onSilentSync, 5000);
+
+    if (socket) {
+      const onLive = () => loadData(true);
+      socket.on("appointment:created", onLive);
+      socket.on("appointment:updated", onLive);
+      return () => {
+        window.removeEventListener("focus", onSilentSync);
+        clearInterval(timer);
+        socket.off("appointment:created", onLive);
+        socket.off("appointment:updated", onLive);
+      };
+    }
+
     return () => {
-      socket.off("appointment:created", onLive);
-      socket.off("appointment:updated", onLive);
+      window.removeEventListener("focus", onSilentSync);
+      clearInterval(timer);
     };
   }, [socket, loadData]);
 

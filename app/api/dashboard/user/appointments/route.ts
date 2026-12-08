@@ -79,6 +79,9 @@ export async function POST(req: NextRequest) {
     };
 
     emitToRoom(`doctor:${String(doctor._id)}`, "appointment:created", eventPayload);
+    if (docUser._id) {
+      emitToRoom(`user:${String(docUser._id)}`, "appointment:created", eventPayload);
+    }
     emitToRoom(
       `hospital:${String(doctor.hospitalId)}`,
       "appointment:created",

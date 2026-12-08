@@ -75,6 +75,7 @@ export async function PATCH(
 
   emitToRoom(`user:${String(apt.userId)}`, "appointment:updated", eventPayload);
   emitToRoom(`doctor:${String(doctor._id)}`, "appointment:updated", eventPayload);
+  emitToRoom(`user:${String(auth.user._id)}`, "appointment:updated", eventPayload);
   emitToRoom(`hospital:${String(apt.hospitalId)}`, "appointment:updated", eventPayload);
 
   const notifTitleMap: Record<string, string> = {

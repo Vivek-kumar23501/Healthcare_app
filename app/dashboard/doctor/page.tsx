@@ -149,8 +149,8 @@ export default function DoctorDashboardPage() {
   } | null>(null);
   const [updatingStatus, setUpdatingStatus] = React.useState(false);
 
-  const loadData = React.useCallback(async () => {
-    setLoading(true);
+  const loadData = React.useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch("/api/dashboard/doctor/overview", {
         cache: "no-store",
@@ -158,42 +158,60 @@ export default function DoctorDashboardPage() {
       if (res.ok) {
         const json: DoctorOverview = await res.json();
         setData(json);
-        setDays(json.profile.availability.days || []);
-        setStartTime(json.profile.availability.startTime || "09:00");
-        setEndTime(json.profile.availability.endTime || "17:00");
-        setFee(json.profile.fee ?? 500);
-        setQualification(json.profile.qualification || "");
-        setPhone(json.profile.phone || "");
+        if (!silent) {
+          setDays(json.profile.availability.days || []);
+          setStartTime(json.profile.availability.startTime || "09:00");
+          setEndTime(json.profile.availability.endTime || "17:00");
+          setFee(json.profile.fee ?? 500);
+          setQualification(json.profile.qualification || "");
+          setPhone(json.profile.phone || "");
+        }
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    loadData();
+    loadData(false);
     const params = new URLSearchParams(window.location.search);
     const tab = params.get("tab");
     if (tab) setActiveTab(tab);
   }, [loadData]);
 
-  // Real-time socket subscriptions
+  // Real-time socket subscriptions + visible-tab auto-sync
   React.useEffect(() => {
-    if (!socket) return;
-    const onLiveUpdate = () => {
-      loadData();
+    const onSilentSync = () => {
+      if (document.visibilityState === "visible") {
+        loadData(true);
+      }
     };
-    socket.on("appointment:created", onLiveUpdate);
-    socket.on("appointment:updated", onLiveUpdate);
-    socket.on("call:ended", onLiveUpdate);
-    socket.on("call:missed", onLiveUpdate);
-    socket.on("call:declined", onLiveUpdate);
+    window.addEventListener("focus", onSilentSync);
+    const timer = setInterval(onSilentSync, 5000);
+
+    if (socket) {
+      const onLiveUpdate = () => loadData(true);
+      socket.on("appointment:created", onLiveUpdate);
+      socket.on("appointment:updated", onLiveUpdate);
+      socket.on("notification:new", onLiveUpdate);
+      socket.on("call:ended", onLiveUpdate);
+      socket.on("call:missed", onLiveUpdate);
+      socket.on("call:declined", onLiveUpdate);
+      return () => {
+        window.removeEventListener("focus", onSilentSync);
+        clearInterval(timer);
+        socket.off("appointment:created", onLiveUpdate);
+        socket.off("appointment:updated", onLiveUpdate);
+        socket.off("notification:new", onLiveUpdate);
+        socket.off("call:ended", onLiveUpdate);
+        socket.off("call:missed", onLiveUpdate);
+        socket.off("call:declined", onLiveUpdate);
+      };
+    }
+
     return () => {
-      socket.off("appointment:created", onLiveUpdate);
-      socket.off("appointment:updated", onLiveUpdate);
-      socket.off("call:ended", onLiveUpdate);
-      socket.off("call:missed", onLiveUpdate);
-      socket.off("call:declined", onLiveUpdate);
+      window.removeEventListener("focus", onSilentSync);
+      clearInterval(timer);
     };
   }, [socket, loadData]);
 

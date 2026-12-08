@@ -92,6 +92,7 @@ export function RoleLoginForm({ role }: { role: UserRole }) {
         description: `Signed in as ${data.user?.name || role}.`,
         variant: "success",
       });
+      window.dispatchEvent(new Event("swasthya:login"));
       router.push(data.redirectTo || `/dashboard/${role}`);
       router.refresh();
     } catch {

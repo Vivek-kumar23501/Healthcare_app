@@ -125,7 +125,7 @@ async function bootstrap() {
 
   const io = new SocketIOServer(server, {
     cors: {
-      origin: process.env.NEXT_PUBLIC_APP_URL || true,
+      origin: true,
       credentials: true,
     },
   });
