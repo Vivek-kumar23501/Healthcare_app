@@ -1,16 +1,22 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
+  Building2,
   CalendarCheck,
   CalendarClock,
   Check,
+  ClipboardList,
   Clock,
+  FilePlus2,
   LayoutDashboard,
+  Phone,
   Settings,
   Stethoscope,
   User as UserIcon,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import {
@@ -34,11 +40,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
+import { useSocket } from "@/components/providers/socket-provider";
+import { PatientHistoryPanel } from "@/components/consultation/patient-history-panel";
+import { PrescriptionForm } from "@/components/consultation/prescription-form";
+import { isWithinCallWindow } from "@/lib/call-window";
 import { formatCurrency, cn } from "@/lib/utils";
 
 interface DoctorAppointment {
   _id: string;
+  patientId: string;
   patientName: string;
   patientEmail: string;
   patientPhone: string;
@@ -46,6 +64,11 @@ interface DoctorAppointment {
   slot: string;
   reason: string;
   status: string;
+  consultationType: "in-person" | "video" | "audio";
+  rejectReason?: string;
+  callStatus?: string;
+  callDuration?: number;
+  hasPrescription?: boolean;
   notes: string;
 }
 
@@ -99,6 +122,7 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function DoctorDashboardPage() {
   const { toast } = useToast();
+  const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<DoctorOverview | null>(null);
@@ -112,15 +136,25 @@ export default function DoctorDashboardPage() {
   const [phone, setPhone] = React.useState("");
   const [savingSchedule, setSavingSchedule] = React.useState(false);
 
-  // Complete appointment with notes dialog
-  const [completingApt, setCompletingApt] = React.useState<DoctorAppointment | null>(null);
-  const [visitNotes, setVisitNotes] = React.useState("");
+  // Dialog states
+  const [acceptTarget, setAcceptTarget] = React.useState<DoctorAppointment | null>(null);
+  const [acceptType, setAcceptType] = React.useState<"in-person" | "video" | "audio">("video");
+  const [rejectTarget, setRejectTarget] = React.useState<DoctorAppointment | null>(null);
+  const [rejectReason, setRejectReason] = React.useState("");
+  const [rxTarget, setRxTarget] = React.useState<DoctorAppointment | null>(null);
+  const [historyTarget, setHistoryTarget] = React.useState<{
+    patientId: string;
+    patientName: string;
+    appointmentId?: string;
+  } | null>(null);
   const [updatingStatus, setUpdatingStatus] = React.useState(false);
 
   const loadData = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/dashboard/doctor/overview");
+      const res = await fetch("/api/dashboard/doctor/overview", {
+        cache: "no-store",
+      });
       if (res.ok) {
         const json: DoctorOverview = await res.json();
         setData(json);
@@ -138,11 +172,39 @@ export default function DoctorDashboardPage() {
 
   React.useEffect(() => {
     loadData();
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    if (tab) setActiveTab(tab);
   }, [loadData]);
+
+  // Real-time socket subscriptions
+  React.useEffect(() => {
+    if (!socket) return;
+    const onLiveUpdate = () => {
+      loadData();
+    };
+    socket.on("appointment:created", onLiveUpdate);
+    socket.on("appointment:updated", onLiveUpdate);
+    socket.on("call:ended", onLiveUpdate);
+    socket.on("call:missed", onLiveUpdate);
+    socket.on("call:declined", onLiveUpdate);
+    return () => {
+      socket.off("appointment:created", onLiveUpdate);
+      socket.off("appointment:updated", onLiveUpdate);
+      socket.off("call:ended", onLiveUpdate);
+      socket.off("call:missed", onLiveUpdate);
+      socket.off("call:declined", onLiveUpdate);
+    };
+  }, [socket, loadData]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
-    { id: "appointments", label: "Appointments", icon: <CalendarCheck className="h-4 w-4" /> },
+    {
+      id: "appointments",
+      label: "Appointments",
+      icon: <CalendarCheck className="h-4 w-4" />,
+      badge: data?.stats.pendingCount ? `${data.stats.pendingCount} new` : undefined,
+    },
     { id: "patients", label: "My Patients", icon: <Users className="h-4 w-4" /> },
     { id: "schedule", label: "Availability", icon: <CalendarClock className="h-4 w-4" /> },
     { id: "profile", label: "Profile", icon: <UserIcon className="h-4 w-4" /> },
@@ -151,15 +213,19 @@ export default function DoctorDashboardPage() {
 
   async function updateAppointmentStatus(
     id: string,
-    status: "confirmed" | "cancelled" | "completed",
-    notes?: string
+    payload: {
+      status: "confirmed" | "rejected" | "cancelled" | "completed";
+      consultationType?: "in-person" | "video" | "audio";
+      rejectReason?: string;
+      notes?: string;
+    }
   ) {
     setUpdatingStatus(true);
     try {
       const res = await fetch(`/api/dashboard/doctor/appointments/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, notes }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -167,8 +233,9 @@ export default function DoctorDashboardPage() {
         return;
       }
       toast({ title: json.message, variant: "success" });
-      setCompletingApt(null);
-      setVisitNotes("");
+      setAcceptTarget(null);
+      setRejectTarget(null);
+      setRejectReason("");
       await loadData();
     } finally {
       setUpdatingStatus(false);
@@ -219,13 +286,14 @@ export default function DoctorDashboardPage() {
     );
   }
 
-  const notifications = (data?.appointments || [])
-    .filter((a) => a.status === "pending")
-    .slice(0, 4)
-    .map((a) => ({
-      id: a._id,
-      text: `Pending request from ${a.patientName} (${a.date} · ${a.slot})`,
-    }));
+  const typeIcon = (t: string) =>
+    t === "video" ? (
+      <Video className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+    ) : t === "audio" ? (
+      <Phone className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
+    ) : (
+      <Building2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+    );
 
   return (
     <DashboardShell
@@ -235,7 +303,6 @@ export default function DoctorDashboardPage() {
       navItems={navItems}
       activeTab={activeTab}
       onTabChange={setActiveTab}
-      notifications={notifications}
     >
       {activeTab === "overview" && (
         <div className="space-y-6">
@@ -271,11 +338,16 @@ export default function DoctorDashboardPage() {
           </div>
 
           <Card>
-            <CardHeader>
-              <CardTitle>Upcoming & Pending Appointments</CardTitle>
-              <CardDescription>
-                Accept, reject, or mark consultations complete.
-              </CardDescription>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>Live Appointment Queue</CardTitle>
+                <CardDescription>
+                  Updates automatically when patients book or cancel visits.
+                </CardDescription>
+              </div>
+              <Button size="sm" onClick={() => setActiveTab("appointments")}>
+                Manage All
+              </Button>
             </CardHeader>
             <CardContent>
               <DataTable
@@ -286,8 +358,17 @@ export default function DoctorDashboardPage() {
                 emptyMessage="No appointments scheduled yet."
                 columns={[
                   { key: "patient", header: "Patient", render: (r) => <span className="font-semibold text-slate-900">{r.patientName}</span> },
+                  {
+                    key: "type",
+                    header: "Mode",
+                    render: (r) => (
+                      <span className="inline-flex items-center gap-1.5">
+                        {typeIcon(r.consultationType)}
+                        <StatusBadge status={r.consultationType} />
+                      </span>
+                    ),
+                  },
                   { key: "date", header: "Date & Slot", render: (r) => `${r.date} · ${r.slot}` },
-                  { key: "reason", header: "Reason", render: (r) => <span className="line-clamp-1 max-w-[220px]">{r.reason}</span> },
                   { key: "status", header: "Status", render: (r) => <StatusBadge status={r.status} /> },
                 ]}
               />
@@ -299,9 +380,9 @@ export default function DoctorDashboardPage() {
       {activeTab === "appointments" && (
         <Card>
           <CardHeader>
-            <CardTitle>Appointments Queue</CardTitle>
+            <CardTitle>Appointments Queue & Teleconsultation</CardTitle>
             <CardDescription>
-              Review incoming appointment requests and record visit notes.
+              Accept or decline requests, review patient history, launch video/audio calls, and write prescriptions.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -312,7 +393,7 @@ export default function DoctorDashboardPage() {
               rowKey={(r) => r._id}
               searchPlaceholder="Search patient name, date, status..."
               searchFilter={(r, q) =>
-                `${r.patientName} ${r.date} ${r.status} ${r.reason}`
+                `${r.patientName} ${r.date} ${r.status} ${r.consultationType} ${r.reason}`
                   .toLowerCase()
                   .includes(q)
               }
@@ -327,52 +408,122 @@ export default function DoctorDashboardPage() {
                     </div>
                   ),
                 },
-                { key: "date", header: "Date & Slot", render: (r) => `${r.date} · ${r.slot}` },
-                { key: "reason", header: "Reason", render: (r) => r.reason },
-                { key: "status", header: "Status", render: (r) => <StatusBadge status={r.status} /> },
                 {
-                  key: "actions",
-                  header: "Actions",
+                  key: "type",
+                  header: "Type & Time",
                   render: (r) => (
-                    <div className="flex flex-wrap gap-1.5">
-                      {r.status === "pending" && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="teal"
-                            disabled={updatingStatus}
-                            onClick={() => updateAppointmentStatus(r._id, "confirmed")}
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            Accept
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={updatingStatus}
-                            onClick={() => updateAppointmentStatus(r._id, "cancelled")}
-                          >
-                            <X className="h-3.5 w-3.5" />
-                            Reject
-                          </Button>
-                        </>
-                      )}
-                      {r.status === "confirmed" && (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setCompletingApt(r);
-                            setVisitNotes(r.notes || "");
-                          }}
-                        >
-                          Complete Visit
-                        </Button>
-                      )}
-                      {(r.status === "completed" || r.status === "cancelled") && (
-                        <span className="text-xs text-slate-400">Closed</span>
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5">
+                        {typeIcon(r.consultationType)}
+                        <StatusBadge status={r.consultationType} />
+                      </span>
+                      <p className="text-xs text-slate-600">
+                        {r.date} · {r.slot}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: "status",
+                  header: "Status & Call Log",
+                  render: (r) => (
+                    <div className="space-y-1">
+                      <StatusBadge status={r.status} />
+                      {r.callStatus && r.callStatus !== "idle" && (
+                        <div className="flex items-center gap-1 text-[11px] text-slate-500">
+                          <StatusBadge status={r.callStatus} />
+                          {r.callDuration ? <span>({r.callDuration}s)</span> : null}
+                        </div>
                       )}
                     </div>
                   ),
+                },
+                {
+                  key: "actions",
+                  header: "Actions",
+                  render: (r) => {
+                    const win = isWithinCallWindow(r.date, r.slot);
+                    const isTele =
+                      r.consultationType === "video" ||
+                      r.consultationType === "audio";
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {r.patientId && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setHistoryTarget({
+                                patientId: r.patientId,
+                                patientName: r.patientName,
+                                appointmentId: r._id,
+                              })
+                            }
+                          >
+                            <ClipboardList className="h-3.5 w-3.5" />
+                            History
+                          </Button>
+                        )}
+                        {r.status === "pending" && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="teal"
+                              onClick={() => {
+                                setAcceptTarget(r);
+                                setAcceptType(r.consultationType || "video");
+                              }}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Accept
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => setRejectTarget(r)}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              Reject
+                            </Button>
+                          </>
+                        )}
+                        {r.status === "confirmed" && isTele && (
+                          <span title={win.allowed ? "Start live call" : win.reason}>
+                            {win.allowed ? (
+                              <Button size="sm" variant="default" asChild>
+                                <Link href={`/consultation/${r._id}?start=1`}>
+                                  {r.consultationType === "video" ? (
+                                    <Video className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Phone className="h-3.5 w-3.5" />
+                                  )}
+                                  {r.consultationType === "video"
+                                    ? "Start Video Call"
+                                    : "Start Audio Call"}
+                                </Link>
+                              </Button>
+                            ) : (
+                              <Button size="sm" variant="secondary" disabled>
+                                {r.consultationType === "video"
+                                  ? "Start Video Call"
+                                  : "Start Audio Call"}
+                              </Button>
+                            )}
+                          </span>
+                        )}
+                        {(r.status === "confirmed" || r.status === "completed") && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setRxTarget(r)}
+                          >
+                            <FilePlus2 className="h-3.5 w-3.5" />
+                            {r.hasPrescription ? "Edit Rx" : "Complete / Rx"}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  },
                 },
               ]}
             />
@@ -385,7 +536,7 @@ export default function DoctorDashboardPage() {
           <CardHeader>
             <CardTitle>My Patients</CardTitle>
             <CardDescription>
-              Patients who have booked consultations with you.
+              Access full medical history only for patients with a qualifying appointment.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -400,11 +551,26 @@ export default function DoctorDashboardPage() {
               }
               columns={[
                 { key: "name", header: "Name", render: (r) => <span className="font-semibold text-slate-900">{r.name}</span> },
-                { key: "email", header: "Email", render: (r) => r.email },
                 { key: "phone", header: "Phone", render: (r) => r.phone },
                 { key: "gender", header: "Gender", render: (r) => r.gender },
                 { key: "visits", header: "Visits", render: (r) => r.visits },
                 { key: "last", header: "Last Scheduled", render: (r) => r.lastVisit },
+                {
+                  key: "history",
+                  header: "History",
+                  render: (r) => (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setHistoryTarget({ patientId: r.id, patientName: r.name })
+                      }
+                    >
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      View History
+                    </Button>
+                  ),
+                },
               ]}
             />
           </CardContent>
@@ -541,40 +707,131 @@ export default function DoctorDashboardPage() {
 
       {activeTab === "settings" && <ChangePasswordCard />}
 
-      <Dialog
-        open={Boolean(completingApt)}
-        onOpenChange={(o) => !o && setCompletingApt(null)}
-      >
+      {/* Accept & Confirm Consultation Mode Modal */}
+      <Dialog open={Boolean(acceptTarget)} onOpenChange={(o) => !o && setAcceptTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Complete Consultation</DialogTitle>
+            <DialogTitle>Confirm Appointment</DialogTitle>
             <DialogDescription>
-              Add clinical summary notes for {completingApt?.patientName}
+              {acceptTarget?.patientName} · {acceptTarget?.date} ({acceptTarget?.slot})
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Label htmlFor="visit-notes">Consultation Notes (Optional)</Label>
-            <Textarea
-              id="visit-notes"
-              placeholder="Diagnosis summary, prescribed follow-up..."
-              value={visitNotes}
-              onChange={(e) => setVisitNotes(e.target.value)}
-            />
+            <Label>Consultation Mode</Label>
+            <Select
+              value={acceptType}
+              onValueChange={(v) =>
+                setAcceptType(v as "in-person" | "video" | "audio")
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="video">Video Call</SelectItem>
+                <SelectItem value="audio">Audio Call</SelectItem>
+                <SelectItem value="in-person">In-Person Visit</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCompletingApt(null)}>
+            <Button variant="outline" onClick={() => setAcceptTarget(null)}>
               Cancel
             </Button>
             <Button
-              disabled={updatingStatus || !completingApt}
+              variant="teal"
+              disabled={updatingStatus || !acceptTarget}
               onClick={() =>
-                completingApt &&
-                updateAppointmentStatus(completingApt._id, "completed", visitNotes)
+                acceptTarget &&
+                updateAppointmentStatus(acceptTarget._id, {
+                  status: "confirmed",
+                  consultationType: acceptType,
+                })
               }
             >
-              {updatingStatus ? "Saving..." : "Mark Completed"}
+              {updatingStatus ? "Confirming..." : "Confirm Appointment"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject with Reason Modal */}
+      <Dialog open={Boolean(rejectTarget)} onOpenChange={(o) => !o && setRejectTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Decline Appointment Request</DialogTitle>
+            <DialogDescription>
+              Provide a clear reason for {rejectTarget?.patientName}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="rej-reason">Reason for Rejection *</Label>
+            <Textarea
+              id="rej-reason"
+              required
+              placeholder="e.g., Unavailable during this slot; please reschedule to afternoon."
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={updatingStatus || !rejectReason.trim() || !rejectTarget}
+              onClick={() =>
+                rejectTarget &&
+                updateAppointmentStatus(rejectTarget._id, {
+                  status: "rejected",
+                  rejectReason,
+                })
+              }
+            >
+              {updatingStatus ? "Declining..." : "Reject Appointment"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Write Prescription / Complete Modal */}
+      <Dialog open={Boolean(rxTarget)} onOpenChange={(o) => !o && setRxTarget(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Consultation Prescription</DialogTitle>
+            <DialogDescription>
+              Saving will send this prescription to {rxTarget?.patientName}.
+            </DialogDescription>
+          </DialogHeader>
+          {rxTarget && (
+            <PrescriptionForm
+              appointmentId={rxTarget._id}
+              patientName={rxTarget.patientName}
+              onSaved={() => {
+                setRxTarget(null);
+                loadData();
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Patient History Drawer / Modal */}
+      <Dialog open={Boolean(historyTarget)} onOpenChange={(o) => !o && setHistoryTarget(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Patient Medical History — {historyTarget?.patientName}</DialogTitle>
+            <DialogDescription>
+              Authorized clinical view (logged for patient privacy audit).
+            </DialogDescription>
+          </DialogHeader>
+          {historyTarget && (
+            <PatientHistoryPanel
+              patientId={historyTarget.patientId}
+              appointmentId={historyTarget.appointmentId}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </DashboardShell>

@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { Doctor } from "@/models/Doctor";
 import { Appointment } from "@/models/Appointment";
+import { Prescription } from "@/models/Prescription";
 import "@/models/Hospital";
 import "@/models/User";
 
@@ -24,10 +25,17 @@ export async function GET() {
     );
   }
 
-  const appointments = await Appointment.find({ doctorId: doctor._id })
-    .populate("userId", "name email phone gender dob")
-    .sort({ createdAt: -1 })
-    .lean();
+  const [appointments, prescriptions] = await Promise.all([
+    Appointment.find({ doctorId: doctor._id })
+      .populate("userId", "name email phone gender dob")
+      .sort({ createdAt: -1 })
+      .lean(),
+    Prescription.find({ doctorId: doctor._id })
+      .select("appointmentId")
+      .lean(),
+  ]);
+
+  const rxSet = new Set(prescriptions.map((p) => String(p.appointmentId)));
 
   const patientMap = new Map<
     string,
@@ -51,18 +59,19 @@ export async function GET() {
       gender?: string;
     } | null;
 
-    if (patient?._id) {
-      const pid = String(patient._id);
+    const pid = patient?._id ? String(patient._id) : "";
+
+    if (pid) {
       const existing = patientMap.get(pid);
       if (existing) {
         existing.visits += 1;
       } else {
         patientMap.set(pid, {
           id: pid,
-          name: patient.name || "Patient",
-          email: patient.email || "",
-          phone: patient.phone || "",
-          gender: patient.gender || "—",
+          name: patient?.name || "Patient",
+          email: patient?.email || "",
+          phone: patient?.phone || "",
+          gender: patient?.gender || "—",
           visits: 1,
           lastVisit: apt.date,
         });
@@ -71,6 +80,7 @@ export async function GET() {
 
     return {
       _id: String(apt._id),
+      patientId: pid,
       patientName: patient?.name || "Patient",
       patientEmail: patient?.email || "",
       patientPhone: patient?.phone || "",
@@ -78,6 +88,13 @@ export async function GET() {
       slot: apt.slot,
       reason: apt.reason,
       status: apt.status,
+      consultationType: apt.consultationType || "in-person",
+      rejectReason: apt.rejectReason || "",
+      callStatus: apt.callStatus || "idle",
+      callStartedAt: apt.callStartedAt || null,
+      callEndedAt: apt.callEndedAt || null,
+      callDuration: apt.callDuration ?? 0,
+      hasPrescription: rxSet.has(String(apt._id)),
       notes: apt.notes || "",
     };
   });

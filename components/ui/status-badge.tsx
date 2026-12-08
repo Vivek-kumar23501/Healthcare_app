@@ -13,6 +13,13 @@ const STATUS_MAP: Record<
   inactive: { label: "Inactive", variant: "neutral" },
   verified: { label: "Verified", variant: "teal" },
   unverified: { label: "Unverified", variant: "warning" },
+  ringing: { label: "Ringing", variant: "warning" },
+  missed: { label: "Missed", variant: "danger" },
+  declined: { label: "Declined", variant: "danger" },
+  idle: { label: "Not Started", variant: "neutral" },
+  video: { label: "Video", variant: "default" },
+  audio: { label: "Audio", variant: "teal" },
+  "in-person": { label: "In-Person", variant: "neutral" },
 };
 
 export function StatusBadge({ status }: { status: string }) {

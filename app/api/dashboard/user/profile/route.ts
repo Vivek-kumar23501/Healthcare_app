@@ -26,6 +26,15 @@ export async function PATCH(req: NextRequest) {
       phone: sanitizeText(parsed.data.phone),
       gender: parsed.data.gender,
       dob: parsed.data.dob,
+      bloodGroup: parsed.data.bloodGroup
+        ? sanitizeText(parsed.data.bloodGroup)
+        : "",
+      allergies: parsed.data.allergies
+        ? sanitizeText(parsed.data.allergies)
+        : "",
+      chronicConditions: parsed.data.chronicConditions
+        ? sanitizeText(parsed.data.chronicConditions)
+        : "",
     },
     { new: true }
   ).select("-passwordHash");

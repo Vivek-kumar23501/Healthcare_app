@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Inter, Poppins } from "next/font/google";
 
 import { ToastProvider } from "@/components/ui/toast";
+import { SocketProvider } from "@/components/providers/socket-provider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -48,7 +49,9 @@ export default function RootLayout({
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          <SocketProvider>{children}</SocketProvider>
+        </ToastProvider>
       </body>
     </html>
   );

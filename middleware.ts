@@ -11,6 +11,18 @@ const ROLE_LOGIN_PATH: Record<UserRole, string> = {
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  if (pathname.startsWith("/consultation")) {
+    const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;
+    if (!token) {
+      return NextResponse.redirect(new URL("/login/select", req.url));
+    }
+    const session = await verifyAuthToken(token);
+    if (!session || (session.role !== "user" && session.role !== "doctor")) {
+      return NextResponse.redirect(new URL("/login/select", req.url));
+    }
+    return NextResponse.next();
+  }
+
   if (!pathname.startsWith("/dashboard")) {
     return NextResponse.next();
   }
@@ -54,5 +66,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*"],
+  matcher: ["/dashboard/:path*", "/consultation/:path*"],
 };

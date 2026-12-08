@@ -102,6 +102,7 @@ export const bookAppointmentSchema = z.object({
   doctorId: z.string().min(10, "Select a valid doctor."),
   date: z.string().min(8, "Select an appointment date."),
   slot: z.string().min(2, "Select a time slot."),
+  consultationType: z.enum(["in-person", "video", "audio"]).default("in-person"),
   reason: z.string().trim().min(4, "Please describe the reason for visit.").max(500),
 });
 
@@ -110,4 +111,32 @@ export const updateProfileSchema = z.object({
   phone: z.string().trim().regex(/^[0-9+\-\s()]{8,20}$/, "Enter a valid phone number."),
   gender: z.string().trim().optional(),
   dob: z.string().trim().optional(),
+  bloodGroup: z.string().trim().max(20).optional(),
+  allergies: z.string().trim().max(400).optional(),
+  chronicConditions: z.string().trim().max(400).optional(),
+});
+
+export const vitalSchema = z.object({
+  bp: z.string().trim().max(40).optional(),
+  heartRate: z.string().trim().max(40).optional(),
+  temp: z.string().trim().max(40).optional(),
+  weight: z.string().trim().max(40).optional(),
+  note: z.string().trim().min(2, "Enter a note or at least one measurement.").max(400),
+});
+
+export const prescriptionSchema = z.object({
+  diagnosis: z.string().trim().min(2, "Diagnosis is required.").max(500),
+  medicines: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, "Medicine name is required.").max(140),
+        dose: z.string().trim().min(1, "Dose is required.").max(80),
+        frequency: z.string().trim().min(1, "Frequency is required.").max(80),
+        days: z.coerce.number().min(1).max(365),
+      })
+    )
+    .default([]),
+  advice: z.string().trim().max(1000).default(""),
+  followUpDate: z.string().trim().optional(),
+  markCompleted: z.boolean().optional(),
 });

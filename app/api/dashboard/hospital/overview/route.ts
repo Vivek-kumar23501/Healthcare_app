@@ -72,6 +72,8 @@ export async function GET() {
       specialization: doc?.specialization || "",
       date: apt.date,
       slot: apt.slot,
+      consultationType: apt.consultationType || "in-person",
+      callStatus: apt.callStatus || "idle",
       status: apt.status,
       reason: apt.reason,
     };

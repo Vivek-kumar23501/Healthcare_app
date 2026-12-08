@@ -1,24 +1,15 @@
 # Swasthya Kavach — Intelligent Healthcare System
 
-**Swasthya Kavach** (*Healthcare Shield*) is a production-style digital healthcare web application built with **Next.js 14 (App Router)**, **TypeScript**, **Tailwind CSS**, **shadcn/ui-style accessible components**, **lucide-react**, **framer-motion**, **Recharts**, and **MongoDB (Mongoose)**.
-
-This phase covers the **Public Website**, **Role-Based Authentication**, and the **4 Role Dashboards** (User, Doctor, Hospital, Admin).
+**Swasthya Kavach** (*Healthcare Shield*) is a production-style digital healthcare web application built with **Next.js 14 (App Router)**, **TypeScript**, **Tailwind CSS**, **shadcn/ui-style accessible components**, **lucide-react**, **framer-motion**, **Recharts**, **Socket.IO**, **WebRTC**, and **MongoDB (Mongoose)**.
 
 ## Features Implemented
 
-- **Public Website**: Shared sticky blurred Navbar & Footer across `/`, `/about`, `/services`, `/services/[slug]`, `/doctors` (DB-backed filterable), `/hospitals` (DB-backed filterable), `/health-tips`, `/contact` (saves to `contacts` + sends email via Nodemailer), plus `404`, `loading`, and `error` boundaries.
-- **Patient Sign Up with Email OTP**: `/signup` collects user details without creating an account, sends a hashed 6-digit OTP (5 min expiry, 30s resend cooldown, max 5 attempts) stored in MongoDB with a TTL index, and creates the `User` account only upon verification.
-- **Role-Isolated Login Portals**: `/login/select`, `/login` (user), `/login/doctor`, `/login/hospital`, `/login/admin` with `httpOnly` JWT cookie sessions, rate limiting, and role verification.
-- **Forgot & Reset Password**: `/forgot-password` -> 6-digit OTP -> `/reset-password`, plus Change Password inside every dashboard.
-- **Hierarchical Provisioning**:
-  - **Admin** seeded via `npm run seed:admin`.
-  - **Hospitals** registered exclusively by Admin (auto-generated temporary password emailed, forced password change on first login).
-  - **Doctors** registered exclusively by their affiliated Hospital (auto-generated temporary password emailed, forced password change on first login).
-- **4 Role Dashboards**:
-  - `/dashboard/user`: Overview, Find Doctors + Book Appointment, My Appointments, Medical History, Profile, Settings, Phase-2 placeholders.
-  - `/dashboard/doctor`: Force-password-change gate, Overview, Appointments (Accept/Reject/Complete with notes), My Patients, Availability Schedule, Profile, Settings.
-  - `/dashboard/hospital`: Force-password-change gate, Overview, Register Doctor, Manage Doctors (edit, activate/deactivate, reset password), Appointments overview, Hospital Profile, Settings.
-  - `/dashboard/admin`: Overview + Recharts analytics, Register Hospital, Manage Hospitals (activate/deactivate/reset/delete), Manage Users, View Doctors, Contact Messages Inbox, Settings.
+- **Public Website**: Shared sticky blurred Navbar & Footer across `/`, `/about`, `/services`, `/services/[slug]`, `/doctors`, `/hospitals`, `/health-tips`, `/contact`, plus `404`, `loading`, and `error` boundaries.
+- **Auth & RBAC**: Patient OTP signup (`/signup`), role-isolated logins (`/login`, `/login/doctor`, `/login/hospital`, `/login/admin`), forgot/reset password, `httpOnly` JWT cookie auth, and `middleware.ts`.
+- **Real-Time Socket.IO Layer (`server.ts`)**: Custom Node + Next.js + Socket.IO server sharing the same port, authenticating sockets via the `swasthya_kavach_token` cookie, joining `user:<id>`, `doctor:<id>`, and `hospital:<id>` rooms, and persisting live notifications (`Notification` model).
+- **Real-Time Appointments**: Double-booking prevention on `(doctorId, date, slot)`, consultation mode (`in-person` | `video` | `audio`), live accept/reject (with reason) & cancellation updates across User, Doctor, and Hospital dashboards.
+- **WebRTC Teleconsultation (`/consultation/[appointmentId]`)**: Native `RTCPeerConnection` video/audio calling with Socket.IO signaling (`call:start`, `call:accept`, `call:decline`, `call:offer`, `call:answer`, `call:ice-candidate`, `call:end`, 40s auto `call:missed`), in-call persisted chat (`ChatMessage`), media error handling, and post-call `Prescription` creation & patient download.
+- **Patient Medical History for Doctors**: Profile medical fields (`bloodGroup`, `allergies`, `chronicConditions`), patient self-logged vitals, PDF/image medical report uploads (max 5MB), expandable prescription timeline, relationship-enforced API (`GET /api/doctor/patient-history/[patientId]`), and `AccessLog` auditing.
 
 ## Setup Instructions
 
@@ -28,8 +19,7 @@ This phase covers the **Public Website**, **Role-Based Authentication**, and the
    ```
 
 2. **Configure environment variables**:
-   Copy `.env.example` to `.env.local` and set your MongoDB URI, `JWT_SECRET`, SMTP credentials, and Admin seed credentials.
-   > Note: If `SMTP_USER`/`SMTP_PASS` are left empty in development, Swasthya Kavach logs OTPs and temporary credentials cleanly to your terminal console so you can test end-to-end without an SMTP server.
+   Copy `.env.example` to `.env.local` and configure `MONGODB_URI`, `JWT_SECRET`, SMTP, Admin credentials, and ICE servers.
 
 3. **Seed Admin & Demo Data**:
    ```bash
@@ -37,13 +27,27 @@ This phase covers the **Public Website**, **Role-Based Authentication**, and the
    npm run seed:demo
    ```
 
-4. **Run the development server**:
-   ```bash
-   npm run dev
-   ```
+## Run & test real-time + calls
 
-5. **Build for production**:
-   ```bash
-   npm run build
-   npm start
-   ```
+### Package.json Script Changes
+Because Next.js Route Handlers cannot hold long-lived WebSocket connections, Swasthya Kavach uses a custom server (`server.ts`) that mounts both Next.js and Socket.IO on the same HTTP server and port (`3000` by default):
+- `npm run dev` -> `tsx watch server.ts` (development mode with Next HMR + live Socket.IO)
+- `npm run build` -> `next build` (builds production Next.js bundle)
+- `npm start` -> `tsx server.ts --prod` (runs Next.js production build + Socket.IO)
+
+### Browser Permissions & TURN Server Notes
+- **HTTPS or `localhost` required for Camera/Mic**: Browsers block `navigator.mediaDevices.getUserMedia()` on insecure HTTP origins other than `http://localhost` / `http://127.0.0.1`. Use HTTPS in production (or `http://localhost:3000` locally).
+- **STUN vs. TURN**: By default, `NEXT_PUBLIC_ICE_SERVERS` uses Google public STUN servers (`stun:stun.l.google.com:19302`). Across strict corporate NATs, symmetric firewalls, or mobile carrier networks, configure a TURN server (e.g., Metered or Twilio) in `NEXT_PUBLIC_ICE_SERVERS` inside `.env.local`:
+  ```env
+  NEXT_PUBLIC_ICE_SERVERS=[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:your-turn-host:3478","username":"...","credential":"..."}]
+  ```
+- **Testing Calls Anytime**: Set `NEXT_PUBLIC_ALLOW_ANYTIME_CALL=true` in `.env.local` to enable the "Start Video Call" / "Start Audio Call" button immediately regardless of the appointment slot time. Set it to `false` in production to enforce the `[slot - 10 min, slot + 60 min]` call window.
+
+### 2-Browser Real-Time & Teleconsultation Test Checklist
+1. Open **Browser A** (normal window) -> sign in as **Doctor** (`dr.mehta@swasthyakavach.health` / `Demo@1234` at `/login/doctor`). Confirm the sidebar shows **Live**.
+2. Open **Browser B** (Incognito window) -> sign in as **Patient** (`patient.demo@swasthyakavach.health` / `Demo@1234` at `/login`).
+3. **Patient History & Report Upload (Browser B)**: Go to **My Profile** -> set Blood Group/Allergies/Chronic Conditions -> Save. Go to **Medical History** -> add a Vitals note and upload a PDF/image (< 5MB).
+4. **Real-Time Booking (Browser B -> Browser A)**: In **Find Doctors**, book `Dr. Aarav Mehta` choosing **Video Teleconsultation**. Verify Browser A immediately receives a toast + notification bell increment + live row in **Appointments** without refreshing.
+5. **Real-Time Accept (Browser A -> Browser B)**: Doctor clicks **Accept** -> Confirm Video Call. Verify Browser B updates live to `Confirmed` with toast + notification.
+6. **Teleconsultation Call**: Doctor clicks **Start Video Call** -> Patient gets the animated Incoming Call modal with ringtone -> Patient clicks **Accept** -> both enter `/consultation/[id]`, verify video/audio, mute/camera toggle, in-call chat, and Doctor's collapsible **Patient History** side panel.
+7. **Post-Call Prescription & History**: Either user clicks **End Call** -> Doctor submits the **Write Prescription & Clinical Notes** form -> Patient checks **My Appointments** / **Medical History** and downloads the digital prescription.

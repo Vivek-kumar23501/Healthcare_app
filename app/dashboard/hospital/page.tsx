@@ -34,6 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
+import { useSocket } from "@/components/providers/socket-provider";
 import { cn, formatCurrency } from "@/lib/utils";
 
 interface HospitalDoctor {
@@ -62,6 +63,8 @@ interface HospitalAppointment {
   specialization: string;
   date: string;
   slot: string;
+  consultationType?: string;
+  callStatus?: string;
   status: string;
   reason: string;
 }
@@ -95,6 +98,7 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function HospitalDashboardPage() {
   const { toast } = useToast();
+  const { socket } = useSocket();
   const [activeTab, setActiveTab] = React.useState("overview");
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<HospitalOverview | null>(null);
@@ -145,7 +149,9 @@ export default function HospitalDashboardPage() {
   const loadData = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/dashboard/hospital/overview");
+      const res = await fetch("/api/dashboard/hospital/overview", {
+        cache: "no-store",
+      });
       if (res.ok) {
         const json: HospitalOverview = await res.json();
         setData(json);
@@ -166,6 +172,19 @@ export default function HospitalDashboardPage() {
   React.useEffect(() => {
     loadData();
   }, [loadData]);
+
+  React.useEffect(() => {
+    if (!socket) return;
+    const onLive = () => {
+      loadData();
+    };
+    socket.on("appointment:created", onLive);
+    socket.on("appointment:updated", onLive);
+    return () => {
+      socket.off("appointment:created", onLive);
+      socket.off("appointment:updated", onLive);
+    };
+  }, [socket, loadData]);
 
   const navItems: DashboardNavItem[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -684,6 +703,13 @@ export default function HospitalDashboardPage() {
                 { key: "patient", header: "Patient", render: (r) => r.patientName },
                 { key: "doctor", header: "Doctor", render: (r) => r.doctorName },
                 { key: "spec", header: "Department", render: (r) => r.specialization },
+                {
+                  key: "mode",
+                  header: "Mode",
+                  render: (r) => (
+                    <StatusBadge status={r.consultationType || "in-person"} />
+                  ),
+                },
                 { key: "when", header: "Date & Slot", render: (r) => `${r.date} · ${r.slot}` },
                 { key: "status", header: "Status", render: (r) => <StatusBadge status={r.status} /> },
               ]}
