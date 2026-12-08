@@ -6,6 +6,7 @@
     "dev": "tsx watch --exclude \".next/**\" --exclude \"uploads/**\" --exclude \"app/**\" --exclude \"components/**\" server.ts",
     "build": "next build",
     "start": "tsx server.ts --prod",
+    "start:socket": "tsx server.ts --socket-only --prod",
     "lint": "next lint",
     "seed:admin": "tsx scripts/seed-admin.ts",
     "seed:demo": "tsx scripts/seed-demo.ts"

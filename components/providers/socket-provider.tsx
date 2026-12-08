@@ -99,6 +99,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
   const ringCleanupRef = React.useRef<(() => void) | null>(null);
   const socketRef = React.useRef<Socket | null>(null);
+  const connectingRef = React.useRef(false);
   const pathnameRef = React.useRef(pathname);
   pathnameRef.current = pathname;
 
@@ -144,59 +145,91 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const connectIfAuthenticated = React.useCallback(async () => {
-    if (socketRef.current) return;
+    if (socketRef.current || connectingRef.current) return;
+    connectingRef.current = true;
     try {
       const meRes = await fetch("/api/auth/me", { cache: "no-store" });
       if (!meRes.ok) return;
-    } catch {
-      return;
-    }
 
-    if (socketRef.current) return;
-    await refreshNotifications();
+      if (socketRef.current) return;
+      await refreshNotifications();
 
-    const s = io({
-      withCredentials: true,
-      transports: ["websocket", "polling"],
-    });
+      const externalSocketUrl = (
+        process.env.NEXT_PUBLIC_SOCKET_URL || ""
+      )
+        .trim()
+        .replace(/\/+$/, "");
 
-    s.on("connect", () => setConnected(true));
-    s.on("disconnect", () => setConnected(false));
-
-    s.on("notification:new", (notif: LiveNotification) => {
-      setNotifications((prev) => [
-        notif,
-        ...prev.filter((p) => p._id !== notif._id),
-      ]);
-      setUnreadCount((c) => c + 1);
-      toast({
-        title: notif.title,
-        description: notif.message,
-        variant: "default",
-      });
-    });
-
-    s.on("call:incoming", (payload: IncomingCallPayload) => {
-      if (pathnameRef.current.startsWith(`/consultation/${payload.appointmentId}`)) {
-        return;
+      if (!externalSocketUrl) {
+        // Check if custom Socket.IO server is mounted on same origin (not available on Vercel Serverless).
+        const probe = await fetch("/socket.io/?EIO=4&transport=polling", {
+          cache: "no-store",
+        }).catch(() => null);
+        if (!probe || !probe.ok) {
+          return;
+        }
       }
-      setIncomingCall(payload);
-      stopRingtone();
-      ringCleanupRef.current = startRingtone();
-    });
 
-    s.on("call:missed", () => {
-      stopRingtone();
-      setIncomingCall(null);
-    });
+      const tokenRes = await fetch("/api/auth/socket-token", {
+        cache: "no-store",
+      }).catch(() => null);
+      const tokenJson =
+        tokenRes && tokenRes.ok ? await tokenRes.json().catch(() => null) : null;
+      const authToken: string | undefined = tokenJson?.token;
 
-    s.on("call:ended", () => {
-      stopRingtone();
-      setIncomingCall(null);
-    });
+      if (socketRef.current) return;
 
-    socketRef.current = s;
-    setSocket(s);
+      const s = io(externalSocketUrl || undefined, {
+        auth: authToken ? { token: authToken } : undefined,
+        withCredentials: true,
+        transports: externalSocketUrl
+          ? ["polling", "websocket"]
+          : ["websocket", "polling"],
+      });
+
+      s.on("connect", () => setConnected(true));
+      s.on("disconnect", () => setConnected(false));
+      s.on("connect_error", () => setConnected(false));
+
+      s.on("notification:new", (notif: LiveNotification) => {
+        setNotifications((prev) => [
+          notif,
+          ...prev.filter((p) => p._id !== notif._id),
+        ]);
+        setUnreadCount((c) => c + 1);
+        toast({
+          title: notif.title,
+          description: notif.message,
+          variant: "default",
+        });
+      });
+
+      s.on("call:incoming", (payload: IncomingCallPayload) => {
+        if (pathnameRef.current.startsWith(`/consultation/${payload.appointmentId}`)) {
+          return;
+        }
+        setIncomingCall(payload);
+        stopRingtone();
+        ringCleanupRef.current = startRingtone();
+      });
+
+      s.on("call:missed", () => {
+        stopRingtone();
+        setIncomingCall(null);
+      });
+
+      s.on("call:ended", () => {
+        stopRingtone();
+        setIncomingCall(null);
+      });
+
+      socketRef.current = s;
+      setSocket(s);
+    } catch {
+      // ignore connection check errors when unauthenticated
+    } finally {
+      connectingRef.current = false;
+    }
   }, [refreshNotifications, stopRingtone, toast]);
 
   React.useEffect(() => {

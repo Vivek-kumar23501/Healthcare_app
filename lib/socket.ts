@@ -16,14 +16,51 @@ export function getIO(): SocketIOServer | null {
   return globalThis.__swasthyaIo ?? null;
 }
 
+async function emitRemote(
+  room: string,
+  event: string,
+  payload: unknown
+): Promise<void> {
+  const remoteBase = (
+    process.env.SOCKET_SERVER_URL ||
+    process.env.NEXT_PUBLIC_SOCKET_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const secret = (
+    process.env.SOCKET_BRIDGE_SECRET ||
+    process.env.JWT_SECRET ||
+    ""
+  ).trim();
+  if (!remoteBase || !secret) return;
+
+  try {
+    await fetch(`${remoteBase}/internal/emit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-socket-secret": secret,
+      },
+      body: JSON.stringify({ room, event, payload }),
+      cache: "no-store",
+    });
+  } catch (err) {
+    console.error("Remote socket emit failed:", err);
+  }
+}
+
 export function emitToRoom(
   room: string,
   event: string,
   payload: unknown
-): void {
+): Promise<void> {
   const io = getIO();
-  if (!io) return;
-  io.to(room).emit(event, payload);
+  if (io) {
+    io.to(room).emit(event, payload);
+    return Promise.resolve();
+  }
+  return emitRemote(room, event, payload);
 }
 
 export async function createAndEmitNotification(params: {
@@ -61,6 +98,6 @@ export async function createAndEmitNotification(params: {
     createdAt: doc.createdAt,
   };
 
-  emitToRoom(`user:${String(params.userId)}`, "notification:new", formatted);
+  await emitToRoom(`user:${String(params.userId)}`, "notification:new", formatted);
   return formatted;
 }

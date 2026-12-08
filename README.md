@@ -34,6 +34,11 @@ Because Next.js Route Handlers cannot hold long-lived WebSocket connections, Swa
 - `npm run dev` -> `tsx watch server.ts` (development mode with Next HMR + live Socket.IO)
 - `npm run build` -> `next build` (builds production Next.js bundle)
 - `npm start` -> `tsx server.ts --prod` (runs Next.js production build + Socket.IO)
+- `npm run start:socket` -> `tsx server.ts --socket-only --prod` (runs standalone Socket.IO + WebRTC signaling server for cross-origin deployments when the frontend is hosted on Vercel)
+
+### Deployment Notes (Vercel vs. Node Hosting)
+- **Full App on Render / Railway / Fly.io / VPS (Simplest)**: Set Build Command `npm install && npm run build` and Start Command `npm start`. Both Next.js and Socket.IO run on the same origin with zero CORS setup.
+- **Next.js on Vercel + External Socket.IO Server**: Vercel serverless functions do not run custom Node servers (`server.ts`) or persistent WebSockets. Without `NEXT_PUBLIC_SOCKET_URL`, the client skips `/socket.io` automatically (no browser WebSocket/CORS console errors) and uses 5-second `useLiveQuery` auto-refresh. To enable live Socket.IO & WebRTC calls on Vercel, deploy this repo with `npm run start:socket` on Render/Railway, set `ALLOWED_ORIGINS=https://your-app.vercel.app` & `JWT_SECRET` on the Socket server, and set `NEXT_PUBLIC_SOCKET_URL` + `SOCKET_SERVER_URL` on Vercel.
 
 ### Browser Permissions & TURN Server Notes
 - **HTTPS or `localhost` required for Camera/Mic**: Browsers block `navigator.mediaDevices.getUserMedia()` on insecure HTTP origins other than `http://localhost` / `http://127.0.0.1`. Use HTTPS in production (or `http://localhost:3000` locally).

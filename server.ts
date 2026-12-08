@@ -52,9 +52,41 @@ loadEnvFile(".env.local");
 loadEnvFile(".env");
 
 const isProdArg = process.argv.includes("--prod");
+const socketOnly = process.argv.includes("--socket-only");
 const dev = !isProdArg && process.env.NODE_ENV !== "production";
-const hostname = process.env.HOSTNAME || "localhost";
+const hostname = process.env.HOSTNAME || (dev ? "localhost" : "0.0.0.0");
 const port = Number(process.env.PORT || 3000);
+
+function isAllowedOrigin(origin?: string): boolean {
+  if (!origin) return true;
+  if (
+    origin.startsWith("http://localhost:") ||
+    origin.startsWith("http://127.0.0.1:")
+  ) {
+    return true;
+  }
+
+  const configured = [
+    process.env.NEXT_PUBLIC_APP_URL || "",
+    ...(process.env.ALLOWED_ORIGINS || "").split(","),
+  ]
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  if (configured.includes(origin.replace(/\/+$/, ""))) {
+    return true;
+  }
+
+  // Allow configured Vercel deployments and smartcare preview/production domains
+  if (
+    origin === "https://smartcare-flax-one.vercel.app" ||
+    /^https:\/\/smartcare[a-z0-9-]*\.vercel\.app$/i.test(origin)
+  ) {
+    return true;
+  }
+
+  return configured.length === 0 && /^https:\/\/[a-z0-9.-]+\.vercel\.app$/i.test(origin);
+}
 
 interface SocketUserData {
   userId: string;
@@ -114,19 +146,112 @@ async function verifyParticipant(
 }
 
 async function bootstrap() {
-  const app = next({ dev, hostname, port });
-  const handle = app.getRequestHandler();
+  let handle: ReturnType<ReturnType<typeof next>["getRequestHandler"]> | null =
+    null;
 
-  await app.prepare();
+  if (!socketOnly) {
+    const app = next({ dev, hostname, port });
+    handle = app.getRequestHandler();
+    await app.prepare();
+  }
+
+  let io: SocketIOServer;
+
+  const applyHttpCors = (
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ) => {
+    const origin = req.headers.origin;
+    if (origin && isAllowedOrigin(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, x-socket-secret"
+      );
+      res.setHeader("Vary", "Origin");
+    }
+  };
 
   const server = http.createServer((req, res) => {
-    handle(req, res);
+    applyHttpCors(req, res);
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const reqUrl = (req.url || "").split("?")[0];
+    if (reqUrl === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          mode: socketOnly ? "socket-only" : dev ? "dev" : "production",
+        })
+      );
+      return;
+    }
+
+    if (reqUrl === "/internal/emit" && req.method === "POST") {
+      const expected = (
+        process.env.SOCKET_BRIDGE_SECRET ||
+        process.env.JWT_SECRET ||
+        ""
+      ).trim();
+      const provided = String(req.headers["x-socket-secret"] || "").trim();
+      if (!expected || provided !== expected) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+      }
+
+      let body = "";
+      let bytes = 0;
+      req.on("data", (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes <= 1024 * 1024) {
+          body += chunk.toString("utf8");
+        }
+      });
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body || "{}");
+          if (parsed.room && parsed.event && io) {
+            io.to(String(parsed.room)).emit(String(parsed.event), parsed.payload);
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Invalid JSON payload" }));
+        }
+      });
+      return;
+    }
+
+    if (handle) {
+      handle(req, res);
+    } else {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not Found" }));
+    }
   });
 
-  const io = new SocketIOServer(server, {
+  io = new SocketIOServer(server, {
     cors: {
-      origin: true,
+      origin: (origin, callback) => {
+        if (isAllowedOrigin(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error(`Origin not allowed by CORS: ${origin}`));
+        }
+      },
       credentials: true,
+      methods: ["GET", "POST"],
+      allowedHeaders: ["Content-Type", "Authorization"],
     },
   });
 
@@ -135,8 +260,21 @@ async function bootstrap() {
   io.use(async (socket, nextMiddleware) => {
     try {
       const cookieHeader = socket.handshake.headers.cookie || "";
-      const parsed = parseCookies(cookieHeader);
-      const token = parsed[AUTH_COOKIE_NAME];
+      const parsedCookies = parseCookies(cookieHeader);
+      const authHeader = String(socket.handshake.headers.authorization || "");
+      const bearerToken = authHeader.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : "";
+      const handshakeAuthToken =
+        typeof socket.handshake.auth?.token === "string"
+          ? socket.handshake.auth.token
+          : "";
+
+      const token =
+        handshakeAuthToken ||
+        bearerToken ||
+        parsedCookies[AUTH_COOKIE_NAME];
+
       if (!token) {
         return nextMiddleware(new Error("Authentication required"));
       }
@@ -530,7 +668,9 @@ async function bootstrap() {
 
   server.listen(port, () => {
     console.log(
-      `> Swasthya Kavach ready on http://${hostname}:${port} (${dev ? "dev" : "production"} + Socket.IO)`
+      `> Swasthya Kavach ready on http://${hostname}:${port} (${
+        socketOnly ? "socket-only" : dev ? "dev" : "production"
+      } + Socket.IO)`
     );
   });
 }
