@@ -5,21 +5,16 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
+  CheckCircle2,
   ClipboardList,
   Copy,
+  ExternalLink,
   Mail,
   MessageSquare,
-  Mic,
-  MicOff,
   PanelRightClose,
   PanelRightOpen,
-  Phone,
-  PhoneOff,
-  RefreshCw,
   Send,
   ShieldAlert,
-  Video,
-  VideoOff,
 } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +41,7 @@ interface ChatMsg {
 
 interface ConsultationData {
   role: "user" | "doctor";
-  iceServers: RTCIceServer[];
+  vdoUrl: string;
   appointment: {
     _id: string;
     patientId: string;
@@ -67,23 +62,6 @@ interface ConsultationData {
   prescription: SavedPrescription | null;
 }
 
-interface SignalMessage {
-  _id: string;
-  senderRole: "user" | "doctor";
-  senderTabId: string;
-  targetTabId?: string;
-  type: "join" | "offer" | "answer" | "ice" | "end";
-  payload?: unknown;
-}
-
-type ConnState = "initializing" | "waiting" | "connecting" | "connected" | "reconnecting" | "ended";
-
-function formatTimer(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
 export default function ConsultationRoomPage() {
   const params = useParams<{ appointmentId: string }>();
   const appointmentId = params.appointmentId;
@@ -93,53 +71,19 @@ export default function ConsultationRoomPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [data, setData] = React.useState<ConsultationData | null>(null);
 
-  const [connState, setConnState] = React.useState<ConnState>("initializing");
-  const [mediaError, setMediaError] = React.useState<string | null>(null);
-  const [micMuted, setMicMuted] = React.useState(false);
-  const [camOff, setCamOff] = React.useState(false);
-  const [elapsedSec, setElapsedSec] = React.useState(0);
-  const elapsedSecRef = React.useRef(0);
-  elapsedSecRef.current = elapsedSec;
-
   const [messages, setMessages] = React.useState<ChatMsg[]>([]);
   const [chatInput, setChatInput] = React.useState("");
   const [sendingChat, setSendingChat] = React.useState(false);
   const [showChat, setShowChat] = React.useState(true);
   const [showHistory, setShowHistory] = React.useState(false);
+  const [showRxForm, setShowRxForm] = React.useState(false);
   const [sendingInvite, setSendingInvite] = React.useState(false);
 
   const [prescription, setPrescription] =
     React.useState<SavedPrescription | null>(null);
-  const [callEndedSummary, setCallEndedSummary] = React.useState<{
-    duration: number;
-    status: string;
-  } | null>(null);
 
-  const localVideoRef = React.useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = React.useRef<HTMLVideoElement | null>(null);
-  const remoteAudioRef = React.useRef<HTMLAudioElement | null>(null);
-
-  const pcRef = React.useRef<RTCPeerConnection | null>(null);
-  const localStreamRef = React.useRef<MediaStream | null>(null);
-  const remoteStreamRef = React.useRef<MediaStream | null>(null);
-  const pendingCandidatesRef = React.useRef<RTCIceCandidateInit[]>([]);
-  const outgoingIceRef = React.useRef<RTCIceCandidateInit[]>([]);
-  const iceFlushTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const tabIdRef = React.useRef<string>("");
-  const cursorRef = React.useRef<string>("");
-  const offeredPatientTabRef = React.useRef<string>("");
-  const peerTabIdRef = React.useRef<string>("");
-  const makingOfferRef = React.useRef(false);
   const chatEndRef = React.useRef<HTMLDivElement | null>(null);
   const initialHydratedRef = React.useRef(false);
-
-  if (!tabIdRef.current && typeof window !== "undefined") {
-    tabIdRef.current =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `tab_${Math.random().toString(36).slice(2)}_${Date.now()}`;
-  }
 
   const fetchRoom = React.useCallback(
     async (silent = false) => {
@@ -162,13 +106,6 @@ export default function ConsultationRoomPage() {
           if (json.role === "doctor") {
             setShowHistory(true);
           }
-          if (json.appointment?.status === "completed") {
-            setConnState("ended");
-            setCallEndedSummary({
-              duration: json.appointment.callDuration || 0,
-              status: "completed",
-            });
-          }
         }
       } catch {
         if (!silent) setError("Network error loading consultation.");
@@ -183,441 +120,18 @@ export default function ConsultationRoomPage() {
     fetchRoom(false);
   }, [fetchRoom]);
 
-  // Timer while connected
   React.useEffect(() => {
-    if (connState !== "connected") return;
-    const t = setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [connState]);
-
-  React.useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
-
-  const stopMediaAndPeer = React.useCallback(() => {
-    if (iceFlushTimerRef.current) {
-      clearTimeout(iceFlushTimerRef.current);
-      iceFlushTimerRef.current = null;
-    }
-    outgoingIceRef.current = [];
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => track.stop());
-      localStreamRef.current = null;
-    }
-    if (pcRef.current) {
-      pcRef.current.close();
-      pcRef.current = null;
-    }
-    remoteStreamRef.current = null;
-  }, []);
-
-  const postSignal = React.useCallback(
-    async (body: {
-      type: "join" | "offer" | "answer" | "ice" | "end";
-      targetTabId?: string;
-      payload?: unknown;
-    }) => {
-      try {
-        const res = await fetch(`/api/consultation/${appointmentId}/signal`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: body.type,
-            senderTabId: tabIdRef.current,
-            targetTabId: body.targetTabId || "",
-            payload: body.payload,
-          }),
-        });
-        if (res.ok) {
-          const json = await res.json().catch(() => null);
-          if (!cursorRef.current && json?.signalId) {
-            cursorRef.current = json.signalId;
-          }
-        }
-      } catch {
-        // transient network error
-      }
-    },
-    [appointmentId]
-  );
-
-  const ensureLocalMedia = React.useCallback(
-    async (isVideo: boolean): Promise<MediaStream | null> => {
-      if (localStreamRef.current) {
-        if (localVideoRef.current && isVideo) {
-          localVideoRef.current.srcObject = localStreamRef.current;
-        }
-        return localStreamRef.current;
-      }
-
-      if (
-        typeof navigator === "undefined" ||
-        !navigator.mediaDevices?.getUserMedia
-      ) {
-        setMediaError(
-          "Camera/mic API requires HTTPS or localhost. You can still receive the peer stream."
-        );
-        return null;
-      }
-
-      try {
-        setMediaError(null);
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: isVideo ? { facingMode: "user" } : false,
-        });
-        localStreamRef.current = stream;
-        if (localVideoRef.current && isVideo) {
-          localVideoRef.current.srcObject = stream;
-        }
-        return stream;
-      } catch (err: unknown) {
-        const name = (err as { name?: string })?.name || "";
-        // Fallback to audio-only if camera is busy on the same device
-        if (isVideo && (name === "NotReadableError" || name === "NotFoundError")) {
-          try {
-            const audioOnly = await navigator.mediaDevices.getUserMedia({
-              audio: true,
-              video: false,
-            });
-            localStreamRef.current = audioOnly;
-            setMediaError(
-              "Camera is in use by another window or unavailable — audio active & receiving peer video."
-            );
-            return audioOnly;
-          } catch {
-            // fall through to banner
-          }
-        }
-        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-          setMediaError(
-            "Camera/mic permission denied. Allow access in your browser address bar, then click Retry."
-          );
-        } else if (name === "NotReadableError") {
-          setMediaError(
-            "Camera/mic is currently locked by another app/tab. Receiving peer video/audio only."
-          );
-        } else {
-          setMediaError(
-            "No camera/mic found. You can still watch & listen to the peer."
-          );
-        }
-        return null;
-      }
-    },
-    []
-  );
-
-  const createPeerConnection = React.useCallback(
-    async (
-      iceServers: RTCIceServer[],
-      isVideo: boolean,
-      targetTabId?: string
-    ): Promise<RTCPeerConnection> => {
-      if (pcRef.current) {
-        pcRef.current.close();
-        pcRef.current = null;
-      }
-      pendingCandidatesRef.current = [];
-      remoteStreamRef.current = new MediaStream();
-
-      const pc = new RTCPeerConnection({ iceServers });
-
-      const stream = await ensureLocalMedia(isVideo);
-      const hasAudioTrack = Boolean(stream && stream.getAudioTracks().length > 0);
-      const hasVideoTrack = Boolean(stream && stream.getVideoTracks().length > 0);
-
-      if (stream) {
-        for (const track of stream.getTracks()) {
-          pc.addTrack(track, stream);
-        }
-      }
-      // Ensure peer can always receive even when one side has no hardware camera/mic
-      if (!hasAudioTrack) {
-        pc.addTransceiver("audio", { direction: "recvonly" });
-      }
-      if (isVideo && !hasVideoTrack) {
-        pc.addTransceiver("video", { direction: "recvonly" });
-      }
-
-      pc.onicecandidate = (event) => {
-        if (!event.candidate) return;
-        outgoingIceRef.current.push(event.candidate.toJSON());
-        if (!iceFlushTimerRef.current) {
-          iceFlushTimerRef.current = setTimeout(() => {
-            const batch = outgoingIceRef.current.splice(0);
-            iceFlushTimerRef.current = null;
-            if (batch.length > 0) {
-              postSignal({
-                type: "ice",
-                targetTabId: targetTabId || peerTabIdRef.current,
-                payload: batch,
-              });
-            }
-          }, 150);
-        }
-      };
-
-      pc.ontrack = (event) => {
-        const dest = remoteStreamRef.current || new MediaStream();
-        if (event.streams && event.streams[0]) {
-          for (const t of event.streams[0].getTracks()) {
-            if (!dest.getTracks().some((x) => x.id === t.id)) {
-              dest.addTrack(t);
-            }
-          }
-        } else {
-          dest.addTrack(event.track);
-        }
-        remoteStreamRef.current = dest;
-        if (remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = dest;
-        }
-        if (remoteAudioRef.current) {
-          remoteAudioRef.current.srcObject = dest;
-        }
-        setConnState("connected");
-      };
-
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "connected") {
-          setConnState("connected");
-        } else if (
-          pc.connectionState === "disconnected" ||
-          pc.connectionState === "failed"
-        ) {
-          setConnState("reconnecting");
-        }
-      };
-
-      pcRef.current = pc;
-      return pc;
-    },
-    [ensureLocalMedia, postSignal]
-  );
-
-  // Immediately open camera/mic & run 1-second HTTP WebRTC signaling loop
-  React.useEffect(() => {
-    if (!data) return;
-    if (data.appointment.status === "completed") return;
-
-    let active = true;
-    const isVideo = data.appointment.consultationType === "video";
-    const myRole = data.role;
-
-    const sendOfferToPatient = async (patientTabId: string) => {
-      if (makingOfferRef.current) return;
-      makingOfferRef.current = true;
-      try {
-        peerTabIdRef.current = patientTabId;
-        setConnState("connecting");
-        const pc = await createPeerConnection(
-          data.iceServers,
-          isVideo,
-          patientTabId
-        );
-        const offer = await pc.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: isVideo,
-        });
-        await pc.setLocalDescription(offer);
-        await postSignal({
-          type: "offer",
-          targetTabId: patientTabId,
-          payload: offer,
-        });
-      } catch (err) {
-        console.error("Offer creation failed:", err);
-      } finally {
-        makingOfferRef.current = false;
-      }
-    };
-
-    const handleSignal = async (msg: SignalMessage) => {
-      if (!active) return;
-
-      if (msg.type === "join") {
-        peerTabIdRef.current = msg.senderTabId;
-        if (
-          myRole === "doctor" &&
-          msg.senderTabId !== offeredPatientTabRef.current
-        ) {
-          offeredPatientTabRef.current = msg.senderTabId;
-          await sendOfferToPatient(msg.senderTabId);
-        }
-        return;
-      }
-
-      if (msg.type === "offer" && myRole === "user") {
-        try {
-          peerTabIdRef.current = msg.senderTabId;
-          setConnState("connecting");
-          const pc = await createPeerConnection(
-            data.iceServers,
-            isVideo,
-            msg.senderTabId
-          );
-          const sdp = msg.payload as RTCSessionDescriptionInit;
-          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-          for (const cand of pendingCandidatesRef.current) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-          }
-          pendingCandidatesRef.current = [];
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await postSignal({
-            type: "answer",
-            targetTabId: msg.senderTabId,
-            payload: answer,
-          });
-        } catch (err) {
-          console.error("Offer handle failed:", err);
-        }
-        return;
-      }
-
-      if (msg.type === "answer" && myRole === "doctor") {
-        const pc = pcRef.current;
-        if (!pc || pc.signalingState !== "have-local-offer") return;
-        const sdp = msg.payload as RTCSessionDescriptionInit;
-        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-        for (const cand of pendingCandidatesRef.current) {
-          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-        }
-        pendingCandidatesRef.current = [];
-        return;
-      }
-
-      if (msg.type === "ice") {
-        const pc = pcRef.current;
-        const list = Array.isArray(msg.payload)
-          ? (msg.payload as RTCIceCandidateInit[])
-          : [msg.payload as RTCIceCandidateInit];
-        for (const cand of list) {
-          if (!cand) continue;
-          if (pc && pc.remoteDescription) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-          } else {
-            pendingCandidatesRef.current.push(cand);
-          }
-        }
-        return;
-      }
-
-      if (msg.type === "end") {
-        stopMediaAndPeer();
-        setConnState("ended");
-        setCallEndedSummary({
-          duration: elapsedSecRef.current,
-          status: "completed",
-        });
-        toast({ title: "Consultation ended", variant: "default" });
-        fetchRoom(true);
-      }
-    };
-
-    const pollSignals = async () => {
-      if (!active) return;
-      try {
-        const qs = new URLSearchParams({ tabId: tabIdRef.current });
-        if (cursorRef.current) qs.set("afterId", cursorRef.current);
-        const res = await fetch(
-          `/api/consultation/${appointmentId}/signal?${qs.toString()}`,
-          { cache: "no-store" }
-        );
-        if (!res.ok || !active) return;
-        const json = await res.json();
-        if (json.cursor) {
-          cursorRef.current = json.cursor;
-        }
-        const signals: SignalMessage[] = json.signals || [];
-        for (const s of signals) {
-          await handleSignal(s);
-        }
-      } catch {
-        // retry next tick
-      }
-    };
-
-    // 1) Open camera/mic right away
-    ensureLocalMedia(isVideo).then(async () => {
-      if (!active) return;
-      setConnState("waiting");
-      // 2) Fetch existing join cursor & check if peer is already waiting
-      await pollSignals();
-      // 3) Announce our own presence
-      await postSignal({ type: "join" });
-    });
-
-    const signalTimer = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        pollSignals();
-      }
-    }, 1000);
-
-    // 3.5-second chat & prescription sync via HTTP
-    const roomSyncTimer = setInterval(() => {
+    const timer = setInterval(() => {
       if (document.visibilityState === "visible") {
         fetchRoom(true);
       }
     }, 3500);
+    return () => clearInterval(timer);
+  }, [fetchRoom]);
 
-    return () => {
-      active = false;
-      clearInterval(signalTimer);
-      clearInterval(roomSyncTimer);
-      stopMediaAndPeer();
-    };
-    // Run once when consultation metadata loads
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(data)]);
-
-  function toggleMic() {
-    const stream = localStreamRef.current;
-    if (!stream) return;
-    const next = !micMuted;
-    stream.getAudioTracks().forEach((t) => {
-      t.enabled = !next;
-    });
-    setMicMuted(next);
-  }
-
-  function toggleCam() {
-    const stream = localStreamRef.current;
-    if (!stream) return;
-    const next = !camOff;
-    stream.getVideoTracks().forEach((t) => {
-      t.enabled = !next;
-    });
-    setCamOff(next);
-  }
-
-  async function handleReconnect() {
-    if (!data) return;
-    offeredPatientTabRef.current = "";
-    tabIdRef.current =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `tab_${Math.random().toString(36).slice(2)}_${Date.now()}`;
-    setConnState("waiting");
-    await ensureLocalMedia(data.appointment.consultationType === "video");
-    await postSignal({ type: "join" });
-    toast({ title: "Reconnecting video/audio...", variant: "default" });
-  }
-
-  async function handleEndCall() {
-    await postSignal({
-      type: "end",
-      targetTabId: peerTabIdRef.current,
-      payload: { duration: elapsedSecRef.current },
-    });
-    stopMediaAndPeer();
-    setConnState("ended");
-    setCallEndedSummary({
-      duration: elapsedSecRef.current,
-      status: "completed",
-    });
-  }
+  React.useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
 
   async function handleSendChat(e: React.FormEvent) {
     e.preventDefault();
@@ -657,7 +171,7 @@ export default function ConsultationRoomPage() {
         title: json.emailSent
           ? "Call link emailed to patient"
           : "Patient notified in portal",
-        description: "Patient can open the direct link immediately.",
+        description: "Patient can join directly with camera/mic.",
         variant: "success",
       });
     } finally {
@@ -693,7 +207,7 @@ export default function ConsultationRoomPage() {
     );
   }
 
-  const { appointment, role } = data;
+  const { appointment, role, vdoUrl } = data;
   const isVideo = appointment.consultationType === "video";
   const dashboardHref =
     role === "doctor" ? "/dashboard/doctor" : "/dashboard/user";
@@ -718,26 +232,12 @@ export default function ConsultationRoomPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge
-            variant={
-              connState === "connected"
-                ? "success"
-                : connState === "reconnecting"
-                  ? "warning"
-                  : connState === "ended"
-                    ? "neutral"
-                    : "default"
-            }
-          >
-            {connState === "connected"
-              ? `Connected · ${formatTimer(elapsedSec)}`
-              : connState === "connecting"
-                ? "Connecting Peer..."
-                : connState === "reconnecting"
-                  ? "Reconnecting..."
-                  : connState === "ended"
-                    ? "Call Ended"
-                    : "Camera Ready · Waiting for peer"}
+          <Badge variant={appointment.status === "completed" ? "teal" : "success"}>
+            {appointment.status === "completed"
+              ? "Completed"
+              : isVideo
+                ? "Direct Video Room Ready"
+                : "Direct Audio Room Ready"}
           </Badge>
 
           <Button
@@ -757,7 +257,14 @@ export default function ConsultationRoomPage() {
             <span className="hidden sm:inline">Copy Link</span>
           </Button>
 
-          {role === "doctor" && connState !== "ended" && (
+          <Button size="sm" variant="teal" asChild>
+            <a href={vdoUrl} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              Open Full Screen
+            </a>
+          </Button>
+
+          {role === "doctor" && appointment.status !== "completed" && (
             <Button
               size="sm"
               variant="outline"
@@ -797,7 +304,7 @@ export default function ConsultationRoomPage() {
 
       <main className="flex-1 p-4 sm:p-6">
         <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-12">
-          {/* Primary Video / Audio Stage or Post-Call Summary */}
+          {/* Primary Video / Audio Stage or Prescription */}
           <div
             className={
               showHistory && role === "doctor"
@@ -807,43 +314,35 @@ export default function ConsultationRoomPage() {
                   : "lg:col-span-12 space-y-6"
             }
           >
-            {mediaError && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-              >
-                <span>{mediaError}</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => ensureLocalMedia(isVideo)}
-                >
-                  Retry Camera / Mic
-                </Button>
-              </div>
-            )}
-
-            {connState === "ended" ? (
+            {appointment.status === "completed" || showRxForm ? (
               <div className="space-y-6">
                 <Card className="border-sky-100">
                   <CardContent className="p-6 flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <Badge variant="teal">
-                        {callEndedSummary?.status || "completed"}
-                      </Badge>
+                      <Badge variant="teal">{appointment.status}</Badge>
                       <h2 className="mt-2 font-heading text-2xl font-bold text-slate-900">
-                        Consultation Session Ended
+                        {appointment.status === "completed"
+                          ? "Consultation Completed"
+                          : "Write Consultation Prescription"}
                       </h2>
                       <p className="text-sm text-slate-600">
-                        Call duration:{" "}
-                        <strong>
-                          {formatTimer(callEndedSummary?.duration ?? elapsedSec)}
-                        </strong>
+                        {appointment.date} · {appointment.slot} ·{" "}
+                        {appointment.hospitalName}
                       </p>
                     </div>
-                    <Button variant="outline" asChild>
-                      <Link href={dashboardHref}>Back to Dashboard</Link>
-                    </Button>
+                    <div className="flex gap-2">
+                      {appointment.status !== "completed" && (
+                        <Button
+                          variant="outline"
+                          onClick={() => setShowRxForm(false)}
+                        >
+                          Back to Camera Room
+                        </Button>
+                      )}
+                      <Button variant="outline" asChild>
+                        <Link href={dashboardHref}>Back to Dashboard</Link>
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
 
@@ -881,123 +380,43 @@ export default function ConsultationRoomPage() {
                 )}
               </div>
             ) : (
-              <Card className="overflow-hidden border-slate-200 bg-slate-900 text-white shadow-soft">
-                <div className="relative aspect-video w-full bg-slate-950 flex items-center justify-center">
-                  {/* Remote Audio always mounted */}
-                  <audio ref={remoteAudioRef} autoPlay playsInline />
-
-                  {isVideo ? (
-                    <video
-                      ref={remoteVideoRef}
-                      autoPlay
-                      playsInline
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center gap-3 text-center p-6">
-                      <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-teal-600 shadow-lg">
-                        <Phone className="h-10 w-10 text-white" />
-                      </div>
-                      <p className="font-heading text-xl font-semibold">
-                        {role === "doctor"
-                          ? appointment.patientName
-                          : appointment.doctorName}
-                      </p>
-                      <p className="text-sm text-slate-300">
-                        Audio Call ·{" "}
-                        {connState === "connected"
-                          ? formatTimer(elapsedSec)
-                          : "Waiting for other side to join..."}
-                      </p>
-                    </div>
-                  )}
-
-                  {connState !== "connected" && isVideo && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/45">
-                      <div className="rounded-2xl bg-slate-900/90 px-5 py-3 text-sm font-medium text-sky-200 border border-white/10">
-                        {connState === "connecting"
-                          ? "Connecting both cameras..."
-                          : `Camera active — waiting for ${
-                              role === "doctor"
-                                ? appointment.patientName
-                                : appointment.doctorName
-                            } to open link`}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Local PiP camera preview (opens immediately on mount) */}
-                  {isVideo && (
-                    <div className="absolute bottom-4 right-4 h-28 w-40 sm:h-36 sm:w-52 overflow-hidden rounded-xl border-2 border-white/40 bg-slate-800 shadow-lg">
-                      <video
-                        ref={localVideoRef}
-                        autoPlay
-                        muted
-                        playsInline
-                        className="h-full w-full object-cover -scale-x-100"
-                      />
-                    </div>
-                  )}
+              <Card className="overflow-hidden border-slate-200 bg-slate-950 shadow-soft">
+                <div className="relative h-[560px] w-full bg-slate-950">
+                  <iframe
+                    src={vdoUrl}
+                    title="Swasthya Kavach Live Camera & Audio Room"
+                    allow="autoplay; camera; microphone; fullscreen; picture-in-picture; display-capture; web-share"
+                    allowFullScreen
+                    className="h-full w-full border-0"
+                  />
                 </div>
-
-                {/* Bottom Controls Bar */}
-                <div className="flex flex-wrap items-center justify-center gap-3 bg-slate-900/95 px-4 py-4">
-                  <Button
-                    type="button"
-                    variant={micMuted ? "destructive" : "secondary"}
-                    onClick={toggleMic}
-                  >
-                    {micMuted ? (
-                      <MicOff className="h-4 w-4" />
-                    ) : (
-                      <Mic className="h-4 w-4" />
-                    )}
-                    {micMuted ? "Unmute" : "Mute"}
-                  </Button>
-
-                  {isVideo && (
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 px-4 py-3 text-white">
+                  <p className="text-xs text-slate-300">
+                    Allow camera & mic permissions when prompted — both sides connect automatically without login.
+                  </p>
+                  <div className="flex items-center gap-2">
                     <Button
                       type="button"
-                      variant={camOff ? "destructive" : "secondary"}
-                      onClick={toggleCam}
+                      size="sm"
+                      variant="outline"
+                      className="border-slate-700 bg-slate-800 text-white hover:bg-slate-700"
+                      onClick={() => setShowChat((v) => !v)}
                     >
-                      {camOff ? (
-                        <VideoOff className="h-4 w-4" />
-                      ) : (
-                        <Video className="h-4 w-4" />
-                      )}
-                      {camOff ? "Camera Off" : "Camera On"}
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Chat ({messages.length})
                     </Button>
-                  )}
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="bg-slate-800 border-slate-700 text-white hover:bg-slate-700"
-                    onClick={handleReconnect}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    Reconnect
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="bg-slate-800 border-slate-700 text-white hover:bg-slate-700"
-                    onClick={() => setShowChat((v) => !v)}
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                    Chat ({messages.length})
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    onClick={handleEndCall}
-                  >
-                    <PhoneOff className="h-4 w-4" />
-                    End Call
-                  </Button>
+                    {role === "doctor" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="teal"
+                        onClick={() => setShowRxForm(true)}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Complete & Write Rx
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </Card>
             )}
