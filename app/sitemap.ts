@@ -1,11 +1,9 @@
 import type { MetadataRoute } from "next";
 import { SERVICE_MODULES } from "@/lib/public-data";
+import { getPublicSiteUrl } from "@/lib/site-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = (
-    process.env.NEXT_PUBLIC_APP_URL || "https://smartcare-flax-one.vercel.app"
-  ).replace(/\/+$/, "");
-
+  const baseUrl = getPublicSiteUrl();
   const now = new Date();
 
   const staticRoutes: MetadataRoute.Sitemap = [

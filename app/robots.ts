@@ -1,9 +1,8 @@
 import type { MetadataRoute } from "next";
+import { getPublicSiteUrl } from "@/lib/site-url";
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = (
-    process.env.NEXT_PUBLIC_APP_URL || "https://smartcare-flax-one.vercel.app"
-  ).replace(/\/+$/, "");
+  const baseUrl = getPublicSiteUrl();
 
   return {
     rules: [

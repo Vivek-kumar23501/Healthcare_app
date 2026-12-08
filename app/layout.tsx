@@ -5,6 +5,7 @@ import { Inter, Poppins } from "next/font/google";
 
 import { ToastProvider } from "@/components/ui/toast";
 import { SocketProvider } from "@/components/providers/socket-provider";
+import { getPublicSiteUrl } from "@/lib/site-url";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -19,8 +20,7 @@ const poppins = Poppins({
   display: "swap",
 });
 
-const siteUrl =
-  process.env.NEXT_PUBLIC_APP_URL || "https://smartcare-flax-one.vercel.app";
+const siteUrl = getPublicSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
