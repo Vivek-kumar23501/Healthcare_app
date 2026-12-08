@@ -5,7 +5,7 @@ import { DoctorsDirectory } from "@/components/public/doctors-directory";
 export const metadata: Metadata = {
   title: "Find Doctors",
   description:
-    "Search verified SmartCare doctors by name, medical specialization, and city.",
+    "Search verified Swasthya Kavach doctors by name, medical specialization, and city.",
 };
 
 export default function DoctorsPage() {

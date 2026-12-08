@@ -44,7 +44,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        message: "Thank you for contacting SmartCare. Our team will respond shortly.",
+        message:
+          "Thank you for contacting Swasthya Kavach. Our team will respond shortly.",
         id: String(saved._id),
       },
       { status: 201 }

@@ -122,8 +122,8 @@ export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = React.useState("overview");
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<AdminOverview | null>(null);
-  const [meEmail, setMeEmail] = React.useState("admin@smartcare.health");
-  const [meName, setMeName] = React.useState("SmartCare Admin");
+  const [meEmail, setMeEmail] = React.useState("admin@swasthyakavach.health");
+  const [meName, setMeName] = React.useState("Swasthya Kavach Admin");
   const [tempCredBanner, setTempCredBanner] = React.useState<{
     email: string;
     password: string;

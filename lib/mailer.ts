@@ -30,12 +30,13 @@ export async function sendEmail(
 ): Promise<{ sent: boolean; previewMode: boolean }> {
   const transporter = createTransporter();
   const from =
-    process.env.SMTP_FROM || "SmartCare Health <no-reply@smartcare.health>";
+    process.env.SMTP_FROM ||
+    "Swasthya Kavach <no-reply@swasthyakavach.health>";
 
   if (!transporter) {
     if (process.env.NODE_ENV !== "production") {
       console.info(
-        `\n[SmartCare Mailer - Dev Console Preview]\nTo: ${options.to}\nSubject: ${options.subject}\n${options.text}\n`
+        `\n[Swasthya Kavach Mailer - Dev Console Preview]\nTo: ${options.to}\nSubject: ${options.subject}\n${options.text}\n`
       );
       return { sent: true, previewMode: true };
     }
@@ -60,20 +61,20 @@ export async function sendOtpEmail(
 ) {
   const title =
     purpose === "signup"
-      ? "Verify your SmartCare account"
-      : "Reset your SmartCare password";
+      ? "Verify your Swasthya Kavach account"
+      : "Reset your Swasthya Kavach password";
   const subtitle =
     purpose === "signup"
       ? "Use the 6-digit verification code below to complete your patient registration."
-      : "Use the 6-digit verification code below to reset your SmartCare password.";
+      : "Use the 6-digit verification code below to reset your Swasthya Kavach password.";
 
   return sendEmail({
     to: email,
-    subject: `${otp} is your SmartCare verification code`,
+    subject: `${otp} is your Swasthya Kavach verification code`,
     text: `${title}\n\n${subtitle}\n\nVerification Code: ${otp}\nThis code expires in 5 minutes. Do not share it with anyone.`,
     html: `
       <div style="font-family: Inter, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff;">
-        <div style="display:inline-block; padding: 6px 12px; border-radius: 999px; background: #f0f9ff; color: #0369a1; font-weight: 600; font-size: 12px;">SmartCare Health</div>
+        <div style="display:inline-block; padding: 6px 12px; border-radius: 999px; background: #f0f9ff; color: #0369a1; font-weight: 600; font-size: 12px;">Swasthya Kavach</div>
         <h2 style="color: #0f172a; margin: 16px 0 8px;">${title}</h2>
         <p style="color: #475569; font-size: 14px; line-height: 1.6;">${subtitle}</p>
         <div style="margin: 24px 0; padding: 18px; background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 12px; text-align: center;">
@@ -98,13 +99,13 @@ export async function sendCredentialsEmail(params: {
 
   return sendEmail({
     to: params.email,
-    subject: `Welcome to SmartCare — Your ${roleLabel} Portal Credentials`,
-    text: `Hello ${params.name},\n\nYour SmartCare ${roleLabel} account has been created.\nLogin URL: ${loginUrl}\nEmail: ${params.email}\nTemporary Password: ${params.tempPassword}\n\nYou will be required to change this password on your first login.`,
+    subject: `Welcome to Swasthya Kavach — Your ${roleLabel} Portal Credentials`,
+    text: `Hello ${params.name},\n\nYour Swasthya Kavach ${roleLabel} account has been created.\nLogin URL: ${loginUrl}\nEmail: ${params.email}\nTemporary Password: ${params.tempPassword}\n\nYou will be required to change this password on your first login.`,
     html: `
       <div style="font-family: Inter, Arial, sans-serif; max-width: 540px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff;">
-        <div style="display:inline-block; padding: 6px 12px; border-radius: 999px; background: #f0f9ff; color: #0369a1; font-weight: 600; font-size: 12px;">SmartCare ${roleLabel} Portal</div>
+        <div style="display:inline-block; padding: 6px 12px; border-radius: 999px; background: #f0f9ff; color: #0369a1; font-weight: 600; font-size: 12px;">Swasthya Kavach ${roleLabel} Portal</div>
         <h2 style="color: #0f172a; margin: 16px 0 8px;">Welcome, ${params.name}</h2>
-        <p style="color: #475569; font-size: 14px; line-height: 1.6;">Your ${roleLabel.toLowerCase()} account has been provisioned on SmartCare. Sign in using the temporary credentials below:</p>
+        <p style="color: #475569; font-size: 14px; line-height: 1.6;">Your ${roleLabel.toLowerCase()} account has been provisioned on Swasthya Kavach. Sign in using the temporary credentials below:</p>
         <div style="margin: 20px 0; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; font-size: 14px; color: #0f172a;">
           <p style="margin: 4px 0;"><strong>Email:</strong> ${params.email}</p>
           <p style="margin: 4px 0;"><strong>Temporary Password:</strong> <code style="background:#e0f2fe; padding:2px 6px; border-radius:4px;">${params.tempPassword}</code></p>
@@ -125,11 +126,11 @@ export async function sendContactNotificationEmail(params: {
   const adminRecipient =
     process.env.ADMIN_EMAIL ||
     process.env.SMTP_USER ||
-    "support@smartcare.health";
+    "support@swasthyakavach.health";
 
   return sendEmail({
     to: adminRecipient,
-    subject: `[SmartCare Contact] ${params.subject}`,
+    subject: `[Swasthya Kavach Contact] ${params.subject}`,
     text: `New contact message from ${params.name} (${params.email}):\n\n${params.message}`,
     html: `
       <div style="font-family: Inter, Arial, sans-serif; max-width: 540px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px;">

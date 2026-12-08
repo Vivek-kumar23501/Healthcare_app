@@ -101,7 +101,7 @@ export default function HomePage() {
               </span>
             </h1>
             <p className="max-w-2xl text-lg leading-relaxed text-slate-600">
-              SmartCare unifies verified specialist discovery, hospital care
+              Swasthya Kavach unifies verified specialist discovery, hospital care
               coordination, and secure appointment workflows in one clean,
               patient-first medical platform.
             </p>
@@ -140,7 +140,7 @@ export default function HomePage() {
                   </div>
                   <div>
                     <p className="font-heading text-sm font-semibold text-slate-900">
-                      SmartCare Care Command
+                      Swasthya Kavach Care Command
                     </p>
                     <p className="text-xs text-slate-500">Live Network Overview</p>
                   </div>
@@ -277,7 +277,7 @@ export default function HomePage() {
           <div className="text-center max-w-2xl mx-auto">
             <Badge variant="teal">Simple Care Journey</Badge>
             <h2 className="mt-3 font-heading text-3xl font-bold text-slate-900">
-              How SmartCare Works
+              How Swasthya Kavach Works
             </h2>
             <p className="mt-2 text-slate-600">
               Three streamlined steps from registration to confirmed specialist care.
@@ -321,7 +321,7 @@ export default function HomePage() {
                 Built for Clinical Trust & Security
               </h2>
               <p className="text-slate-600 leading-relaxed">
-                SmartCare enforces strict role verification, encrypted httpOnly
+                Swasthya Kavach enforces strict role verification, encrypted httpOnly
                 JWT sessions, rate-limited authentication, and clean hospital-to-doctor
                 credentialing.
               </p>
@@ -361,7 +361,7 @@ export default function HomePage() {
               Trusted Across the Care Continuum
             </h2>
             <p className="mt-2 text-slate-600">
-              What patients, physicians, and hospital teams experience with SmartCare.
+              What patients, physicians, and hospital teams experience with Swasthya Kavach.
             </p>
           </div>
           <div className="mt-10 grid gap-6 md:grid-cols-3">
@@ -392,7 +392,7 @@ export default function HomePage() {
               Frequently Asked Questions
             </h2>
             <p className="mt-2 text-slate-600">
-              Everything you need to know about SmartCare accounts and portals.
+              Everything you need to know about Swasthya Kavach accounts and portals.
             </p>
           </div>
           <Accordion type="single" collapsible className="mt-8 space-y-3">

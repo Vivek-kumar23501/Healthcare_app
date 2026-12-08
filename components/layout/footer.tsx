@@ -93,7 +93,7 @@ export function Footer() {
             <ul className="mt-4 space-y-3 text-sm text-slate-600">
               <li className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" aria-hidden="true" />
-                <span>SmartCare MedTech Park, Sector 62, Bengaluru 560001</span>
+                <span>Swasthya Kavach MedTech Park, Sector 62, Bengaluru 560001</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 shrink-0 text-sky-600" aria-hidden="true" />
@@ -101,14 +101,14 @@ export function Footer() {
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="h-4 w-4 shrink-0 text-sky-600" aria-hidden="true" />
-                <span>support@smartcare.health</span>
+                <span>support@swasthyakavach.health</span>
               </li>
             </ul>
           </div>
         </div>
 
         <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-slate-200 pt-6 text-xs text-slate-500 sm:flex-row">
-          <p>© {new Date().getFullYear()} SmartCare Intelligent Healthcare System. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Swasthya Kavach Intelligent Healthcare System. All rights reserved.</p>
           <div className="flex gap-5">
             <Link href="/contact" className="hover:text-sky-700">
               Support

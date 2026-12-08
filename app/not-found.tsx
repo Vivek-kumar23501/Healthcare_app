@@ -18,7 +18,7 @@ export default function NotFound() {
         Page Not Found
       </h1>
       <p className="mt-3 max-w-md text-slate-600">
-        The SmartCare page you are looking for does not exist or has been moved.
+        The Swasthya Kavach page you are looking for does not exist or has been moved.
       </p>
       <div className="mt-8 flex gap-3">
         <Button asChild>

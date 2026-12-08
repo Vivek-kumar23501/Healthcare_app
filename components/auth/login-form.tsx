@@ -202,7 +202,7 @@ export function RoleLoginForm({ role }: { role: UserRole }) {
         <div className="space-y-2 border-t border-slate-100 pt-4 text-center text-xs text-slate-600">
           {role === "user" ? (
             <p>
-              New to SmartCare?{" "}
+              New to Swasthya Kavach?{" "}
               <Link href="/signup" className="font-semibold text-sky-700 hover:underline">
                 Create a Patient Account
               </Link>
@@ -210,7 +210,7 @@ export function RoleLoginForm({ role }: { role: UserRole }) {
           ) : (
             <p>
               Accounts for this portal are provisioned by{" "}
-              {role === "doctor" ? "your affiliated Hospital" : "SmartCare Admin"}.
+              {role === "doctor" ? "your affiliated Hospital" : "Swasthya Kavach Admin"}.
             </p>
           )}
           <p>

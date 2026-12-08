@@ -22,7 +22,7 @@ export default function GlobalError({
         Something went wrong
       </h1>
       <p className="mt-2 max-w-md text-sm text-slate-600">
-        {error.message || "An unexpected error occurred while loading SmartCare."}
+        {error.message || "An unexpected error occurred while loading Swasthya Kavach."}
       </p>
       <Button onClick={reset} className="mt-6">
         <RotateCcw className="h-4 w-4" aria-hidden="true" />

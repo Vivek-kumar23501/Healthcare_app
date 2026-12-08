@@ -10,7 +10,7 @@ import { ServiceIcon } from "@/components/public/service-icon";
 export const metadata: Metadata = {
   title: "Services",
   description:
-    "Explore SmartCare's 7 intelligent healthcare modules across consultations, diagnostics, emergency, pharmacy, and smart city health.",
+    "Explore Swasthya Kavach's 7 intelligent healthcare modules across consultations, diagnostics, emergency, pharmacy, and smart city health.",
 };
 
 export default function ServicesPage() {
@@ -20,7 +20,7 @@ export default function ServicesPage() {
         <div className="mx-auto max-w-3xl text-center">
           <Badge variant="default">Healthcare Modules</Badge>
           <h1 className="mt-3 font-heading text-4xl font-bold text-slate-900">
-            SmartCare Services & Capabilities
+            Swasthya Kavach Services & Capabilities
           </h1>
           <p className="mt-3 text-lg text-slate-600">
             Seven interconnected healthcare pillars engineered to deliver faster,

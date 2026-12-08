@@ -57,7 +57,7 @@ async function main() {
     console.log(`Updated existing Admin account: ${adminEmail}`);
   } else {
     await User.create({
-      name: "SmartCare System Admin",
+      name: "Swasthya Kavach System Admin",
       email: adminEmail,
       phone: "+91 800-555-0100",
       passwordHash,

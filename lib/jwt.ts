@@ -2,7 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 
 export type UserRole = "user" | "doctor" | "hospital" | "admin";
 
-export const AUTH_COOKIE_NAME = "smartcare_token";
+export const AUTH_COOKIE_NAME = "swasthya_kavach_token";
 
 export interface AuthTokenPayload {
   sub: string;

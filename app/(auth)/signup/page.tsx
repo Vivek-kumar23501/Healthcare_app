@@ -134,7 +134,7 @@ export default function SignupPage() {
           </div>
           <Badge variant="teal">Patient Registration</Badge>
           <h1 className="font-heading text-2xl font-bold text-slate-900">
-            {step === "details" ? "Create Your SmartCare Account" : "Verify Your Email"}
+            {step === "details" ? "Create Your Swasthya Kavach Account" : "Verify Your Email"}
           </h1>
           <p className="text-sm text-slate-600">
             {step === "details"

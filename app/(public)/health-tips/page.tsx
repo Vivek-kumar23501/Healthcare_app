@@ -5,7 +5,7 @@ import { HealthTipsGrid } from "@/components/public/health-tips-grid";
 export const metadata: Metadata = {
   title: "Health Tips & Blog",
   description:
-    "Preventive wellness guides, clinical nutrition tips, and medical insights reviewed by SmartCare physicians.",
+    "Preventive wellness guides, clinical nutrition tips, and medical insights reviewed by Swasthya Kavach physicians.",
 };
 
 export default function HealthTipsPage() {
@@ -18,7 +18,7 @@ export default function HealthTipsPage() {
             Health Tips & Clinical Insights
           </h1>
           <p className="mt-2 max-w-2xl text-slate-600">
-            Evidence-based wellness articles authored by SmartCare specialists to
+            Evidence-based wellness articles authored by Swasthya Kavach specialists to
             help you and your family stay proactive about everyday health.
           </p>
         </div>

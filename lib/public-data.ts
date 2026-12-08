@@ -183,7 +183,7 @@ export const HEALTH_TIPS = [
     title: "Essential Preventive Blood Panels After Age 30",
     summary:
       "A practical checklist covering lipid profile, thyroid function, vitamin D, and kidney markers to discuss at your annual checkup.",
-    author: "SmartCare Clinical Editorial",
+    author: "Swasthya Kavach Clinical Editorial",
   },
 ];
 
@@ -210,12 +210,12 @@ export const TESTIMONIALS = [
 
 export const FAQS = [
   {
-    q: "How do I create a patient account on SmartCare?",
+    q: "How do I create a patient account on Swasthya Kavach?",
     a: "Click Sign Up, enter your details, and verify your email with the 6-digit OTP code. Your account is only created once your email ownership is verified.",
   },
   {
-    q: "Can doctors or hospitals self-register on SmartCare?",
-    a: "No. To protect clinical integrity, Hospitals are onboarded exclusively by SmartCare Admins, and Doctors are registered and verified directly by their affiliated Hospital.",
+    q: "Can doctors or hospitals self-register on Swasthya Kavach?",
+    a: "No. To protect clinical integrity, Hospitals are onboarded exclusively by Swasthya Kavach Admins, and Doctors are registered and verified directly by their affiliated Hospital.",
   },
   {
     q: "How are appointments confirmed?",

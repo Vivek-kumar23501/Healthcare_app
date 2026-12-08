@@ -1,6 +1,6 @@
-# SmartCare — Intelligent Healthcare System
+# Swasthya Kavach — Intelligent Healthcare System
 
-SmartCare is a production-style digital healthcare web application built with **Next.js 14 (App Router)**, **TypeScript**, **Tailwind CSS**, **shadcn/ui-style accessible components**, **lucide-react**, **framer-motion**, **Recharts**, and **MongoDB (Mongoose)**.
+**Swasthya Kavach** (*Healthcare Shield*) is a production-style digital healthcare web application built with **Next.js 14 (App Router)**, **TypeScript**, **Tailwind CSS**, **shadcn/ui-style accessible components**, **lucide-react**, **framer-motion**, **Recharts**, and **MongoDB (Mongoose)**.
 
 This phase covers the **Public Website**, **Role-Based Authentication**, and the **4 Role Dashboards** (User, Doctor, Hospital, Admin).
 
@@ -29,7 +29,7 @@ This phase covers the **Public Website**, **Role-Based Authentication**, and the
 
 2. **Configure environment variables**:
    Copy `.env.example` to `.env.local` and set your MongoDB URI, `JWT_SECRET`, SMTP credentials, and Admin seed credentials.
-   > Note: If `SMTP_USER`/`SMTP_PASS` are left empty in development, SmartCare logs OTPs and temporary credentials cleanly to your terminal console so you can test end-to-end without an SMTP server.
+   > Note: If `SMTP_USER`/`SMTP_PASS` are left empty in development, Swasthya Kavach logs OTPs and temporary credentials cleanly to your terminal console so you can test end-to-end without an SMTP server.
 
 3. **Seed Admin & Demo Data**:
    ```bash

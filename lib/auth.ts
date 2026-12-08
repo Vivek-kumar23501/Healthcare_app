@@ -17,11 +17,15 @@ export {
   type AuthTokenPayload,
 };
 
+function shouldUseSecureCookie(): boolean {
+  return (process.env.NEXT_PUBLIC_APP_URL || "").startsWith("https://");
+}
+
 export function setAuthCookie(res: NextResponse, token: string): void {
   res.cookies.set(AUTH_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookie(),
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
   });
@@ -31,7 +35,7 @@ export function clearAuthCookie(res: NextResponse): void {
   res.cookies.set(AUTH_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookie(),
     path: "/",
     maxAge: 0,
   });

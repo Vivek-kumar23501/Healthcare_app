@@ -5,7 +5,7 @@ import { HospitalsDirectory } from "@/components/public/hospitals-directory";
 export const metadata: Metadata = {
   title: "Partner Hospitals",
   description:
-    "Explore SmartCare's accredited partner hospitals, emergency centers, and clinical departments.",
+    "Explore Swasthya Kavach's accredited partner hospitals, emergency centers, and clinical departments.",
 };
 
 export default function HospitalsPage() {
@@ -19,7 +19,7 @@ export default function HospitalsPage() {
           </h1>
           <p className="mt-2 max-w-2xl text-slate-600">
             Search verified multi-specialty and diagnostic hospitals registered on
-            SmartCare across cities and clinical departments.
+            Swasthya Kavach across cities and clinical departments.
           </p>
         </div>
 

@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 export const metadata: Metadata = {
   title: "About Us",
   description:
-    "Learn about SmartCare's mission, clinical leadership, modern technology stack, and roadmap.",
+    "Learn about Swasthya Kavach's mission, clinical leadership, modern technology stack, and roadmap.",
 };
 
 const TEAM = [
@@ -69,12 +69,12 @@ export default function AboutPage() {
     <div>
       <section className="bg-gradient-to-b from-sky-50 to-white py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center">
-          <Badge variant="default">About SmartCare</Badge>
+          <Badge variant="default">About Swasthya Kavach</Badge>
           <h1 className="mt-4 font-heading text-4xl font-bold text-slate-900 sm:text-5xl">
             Reimagining Connected Healthcare
           </h1>
           <p className="mx-auto mt-4 max-w-3xl text-lg text-slate-600">
-            SmartCare bridges the gap between fragmented hospital systems and
+            Swasthya Kavach bridges the gap between fragmented hospital systems and
             modern patient expectations—making verified healthcare accessible,
             transparent, and secure.
           </p>

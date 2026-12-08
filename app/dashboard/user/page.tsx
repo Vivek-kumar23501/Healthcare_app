@@ -496,7 +496,7 @@ export default function UserDashboardPage() {
           <CardHeader>
             <CardTitle>Medical History</CardTitle>
             <CardDescription>
-              Completed consultations and physician notes recorded on SmartCare.
+              Completed consultations and physician notes recorded on Swasthya Kavach.
             </CardDescription>
           </CardHeader>
           <CardContent>

@@ -46,7 +46,7 @@ async function main() {
 
   const hospitalSeeds = [
     {
-      email: "apollo.blr@smartcare.health",
+      email: "apollo.blr@swasthyakavach.health",
       name: "Apollo Care Multispecialty Hospital",
       regNo: "REG-KA-2026-001",
       phone: "+91 80 4123 8900",
@@ -58,7 +58,7 @@ async function main() {
       departments: ["Cardiology", "Neurology", "Pediatrics", "Orthopedics"],
     },
     {
-      email: "fortis.bom@smartcare.health",
+      email: "fortis.bom@swasthyakavach.health",
       name: "Fortis Metro Heart & Trauma Center",
       regNo: "REG-MH-2026-002",
       phone: "+91 22 6754 2200",
@@ -70,7 +70,7 @@ async function main() {
       departments: ["Cardiology", "Emergency Medicine", "General Surgery"],
     },
     {
-      email: "rainbow.hyd@smartcare.health",
+      email: "rainbow.hyd@swasthyakavach.health",
       name: "Rainbow Maternal & Child Care",
       regNo: "REG-TS-2026-003",
       phone: "+91 40 4455 5555",
@@ -120,7 +120,7 @@ async function main() {
 
   const doctorSeeds = [
     {
-      email: "dr.mehta@smartcare.health",
+      email: "dr.mehta@swasthyakavach.health",
       name: "Dr. Aarav Mehta",
       phone: "+91 98450 11223",
       hospitalIdx: 0,
@@ -132,7 +132,7 @@ async function main() {
       days: ["Mon", "Tue", "Wed", "Thu", "Fri"],
     },
     {
-      email: "dr.nair@smartcare.health",
+      email: "dr.nair@swasthyakavach.health",
       name: "Dr. Priya Nair",
       phone: "+91 98450 33445",
       hospitalIdx: 0,
@@ -144,7 +144,7 @@ async function main() {
       days: ["Mon", "Wed", "Fri", "Sat"],
     },
     {
-      email: "dr.rao@smartcare.health",
+      email: "dr.rao@swasthyakavach.health",
       name: "Dr. Vikram Rao",
       phone: "+91 98201 77889",
       hospitalIdx: 1,
@@ -156,7 +156,7 @@ async function main() {
       days: ["Tue", "Thu", "Sat"],
     },
     {
-      email: "dr.kulkarni@smartcare.health",
+      email: "dr.kulkarni@swasthyakavach.health",
       name: "Dr. Rohan Kulkarni",
       phone: "+91 90001 55667",
       hospitalIdx: 2,
@@ -212,11 +212,11 @@ async function main() {
     });
   }
 
-  let patient = await User.findOne({ email: "patient.demo@smartcare.health" });
+  let patient = await User.findOne({ email: "patient.demo@swasthyakavach.health" });
   if (!patient) {
     patient = await User.create({
       name: "Ananya Sharma",
-      email: "patient.demo@smartcare.health",
+      email: "patient.demo@swasthyakavach.health",
       phone: "+91 99001 22334",
       passwordHash: demoPassHash,
       role: "user",
@@ -255,9 +255,9 @@ async function main() {
 
   console.log("Demo data seeded successfully!");
   console.log("Demo credentials (Password for all demo accounts: Demo@1234):");
-  console.log("- Patient:  patient.demo@smartcare.health (/login)");
-  console.log("- Doctor:   dr.mehta@smartcare.health (/login/doctor)");
-  console.log("- Hospital: apollo.blr@smartcare.health (/login/hospital)");
+  console.log("- Patient:  patient.demo@swasthyakavach.health (/login)");
+  console.log("- Doctor:   dr.mehta@swasthyakavach.health (/login/doctor)");
+  console.log("- Hospital: apollo.blr@swasthyakavach.health (/login/hospital)");
 
   await mongoose.disconnect();
 }

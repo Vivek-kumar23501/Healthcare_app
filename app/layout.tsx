@@ -19,19 +19,20 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://smartcare-flax-one.vercel.app"),
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+  ),
   title: {
-    default: "SmartCare | Intelligent Healthcare System",
-    template: "%s | SmartCare",
+    default: "Swasthya Kavach | Intelligent Healthcare System",
+    template: "%s | Swasthya Kavach",
   },
   description:
-    "SmartCare connects patients, doctors, hospitals, and health administrators in one intelligent, secure medical platform.",
+    "Swasthya Kavach connects patients, doctors, hospitals, and health administrators in one intelligent, secure medical platform.",
   openGraph: {
-    title: "SmartCare | Intelligent Healthcare System",
+    title: "Swasthya Kavach | Intelligent Healthcare System",
     description:
       "One intelligent, secure platform for patients, doctors, hospitals, and health administrators.",
-    url: "https://smartcare-flax-one.vercel.app",
-    siteName: "SmartCare",
+    siteName: "Swasthya Kavach",
     type: "website",
   },
 };

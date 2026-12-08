@@ -7,7 +7,7 @@ import { ContactForm } from "@/components/public/contact-form";
 export const metadata: Metadata = {
   title: "Contact Us",
   description:
-    "Reach out to SmartCare support for patient help, doctor inquiries, or hospital partnership onboarding.",
+    "Reach out to Swasthya Kavach support for patient help, doctor inquiries, or hospital partnership onboarding.",
 };
 
 export default function ContactPage() {
@@ -17,7 +17,7 @@ export default function ContactPage() {
         <div>
           <Badge variant="default">24/7 Care Desk</Badge>
           <h1 className="mt-3 font-heading text-4xl font-bold text-slate-900">
-            Contact SmartCare
+            Contact Swasthya Kavach
           </h1>
           <p className="mt-2 max-w-2xl text-slate-600">
             Reach our clinical coordination team directly. All submissions are
@@ -40,7 +40,7 @@ export default function ContactPage() {
                   <li className="flex items-start gap-3">
                     <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-sky-600" aria-hidden="true" />
                     <span>
-                      SmartCare MedTech Park, Tower B, Sector 62, Bengaluru,
+                      Swasthya Kavach MedTech Park, Tower B, Sector 62, Bengaluru,
                       Karnataka 560001
                     </span>
                   </li>
@@ -50,7 +50,7 @@ export default function ContactPage() {
                   </li>
                   <li className="flex items-center gap-3">
                     <Mail className="h-5 w-5 shrink-0 text-sky-600" aria-hidden="true" />
-                    <span>support@smartcare.health</span>
+                    <span>support@swasthyakavach.health</span>
                   </li>
                   <li className="flex items-center gap-3">
                     <Clock className="h-5 w-5 shrink-0 text-teal-600" aria-hidden="true" />
@@ -63,7 +63,7 @@ export default function ContactPage() {
             <Card className="overflow-hidden">
               <div className="h-64 w-full bg-slate-100">
                 <iframe
-                  title="SmartCare MedTech Park Location Map"
+                  title="Swasthya Kavach MedTech Park Location Map"
                   src="https://www.openstreetmap.org/export/embed.html?bbox=77.57%2C12.95%2C77.63%2C13.00&layer=mapnik"
                   className="h-full w-full border-0"
                   loading="lazy"
