@@ -12,8 +12,7 @@ const NAV_LINKS = [
   { href: "/", label: "Home" },
   { href: "/about", label: "About Us" },
   { href: "/services", label: "Services" },
-  { href: "/doctors", label: "Doctors" },
-  { href: "/hospitals", label: "Hospitals" },
+ 
   { href: "/health-tips", label: "Health Tips" },
   { href: "/contact", label: "Contact Us" },
 ];
