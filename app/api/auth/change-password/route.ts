@@ -50,6 +50,7 @@ export async function POST(req: NextRequest) {
 
     const res = NextResponse.json({
       message: "Password updated successfully.",
+      token,
     });
     setAuthCookie(res, token);
     return res;

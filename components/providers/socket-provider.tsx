@@ -174,7 +174,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     setIncomingInvite(null);
     markAsRead(notificationId);
     if (link.startsWith("http://") || link.startsWith("https://")) {
-      window.open(link, "_blank", "noopener,noreferrer");
+      const opened = window.open(link, "_blank", "noopener,noreferrer");
+      if (!opened) {
+        window.location.assign(link);
+      }
     } else if (link) {
       router.push(link);
     }

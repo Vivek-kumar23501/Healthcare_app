@@ -98,6 +98,7 @@ export async function POST(req: NextRequest) {
       {
         message: "Account verified and created successfully.",
         redirectTo: "/dashboard/user",
+        token,
         user: {
           id: String(user._id),
           name: user.name,

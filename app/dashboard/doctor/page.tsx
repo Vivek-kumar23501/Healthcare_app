@@ -269,7 +269,14 @@ export default function DoctorDashboardPage() {
       });
       await mutate();
       if (json.meetingLink) {
-        window.open(json.meetingLink, "_blank", "noopener,noreferrer");
+        const opened = window.open(
+          json.meetingLink,
+          "_blank",
+          "noopener,noreferrer"
+        );
+        if (!opened) {
+          window.location.assign(json.meetingLink);
+        }
       }
     } finally {
       setStartingCallId(null);

@@ -75,6 +75,7 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({
       message: "Signed in successfully.",
       redirectTo: `/dashboard/${user.role}`,
+      token,
       user: {
         id: String(user._id),
         name: user.name,

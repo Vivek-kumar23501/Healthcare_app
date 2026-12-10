@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { connectDB } from "@/lib/db";
@@ -42,11 +42,23 @@ export function clearAuthCookie(res: NextResponse): void {
 }
 
 export async function getSessionFromCookies(): Promise<AuthTokenPayload | null> {
+  const headerList = headers();
+  const authHeader = headerList.get("authorization") || "";
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const bearerToken = authHeader.slice(7).trim();
+    if (bearerToken) {
+      const verified = await verifyAuthToken(bearerToken);
+      if (verified) return verified;
+    }
+  }
+
   const cookieStore = cookies();
   const token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
   if (!token) return null;
   return verifyAuthToken(token);
 }
+
+export const getSessionFromRequest = getSessionFromCookies;
 
 export async function requireRole(
   allowedRoles: UserRole[]

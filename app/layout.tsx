@@ -1,6 +1,6 @@
 
 import "./globals.css";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Poppins } from "next/font/google";
 
 import { ToastProvider } from "@/components/ui/toast";
@@ -45,6 +45,15 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "Swasthya Kavach",
+    statusBarStyle: "default",
+  },
   ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
     ? {
         verification: {
@@ -62,6 +71,13 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0EA5E9",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -69,7 +85,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
-      <body className="min-h-screen bg-white text-slate-900 antialiased">
+      <body className="min-h-screen overflow-x-hidden bg-white text-slate-900 antialiased">
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
